@@ -5,8 +5,8 @@
     "webarena"
   ],
   "models": [
-    "gpt4o",
     "claude",
+    "nova_pro",
     "qwen25vl"
   ],
   "seeds": [

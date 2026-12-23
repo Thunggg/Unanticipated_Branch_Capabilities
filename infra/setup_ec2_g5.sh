@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Idempotent EC2 setup for 1x AWS g5.4xlarge (16 vCPU, 64 GB RAM, 1x NVIDIA A10G 24 GB VRAM, 600 GB NVMe).
+# Standard EC2 lacks nested KVM, so OSWorld uses its AWS EC2 desktop provider rather than local QEMU/KVM.
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+VENV_DIR="${VENV_DIR:-$REPO_ROOT/.venv}"
+THIRD_PARTY_DIR="$REPO_ROOT/third_party"
+
+echo "[1/6] Installing OS packages (Docker, Python, build tools, certs)..."
+sudo apt-get update -y
+sudo apt-get install -y \
+  python3 python3-venv python3-pip git curl jq ca-certificates gnupg \
+  docker.io docker-compose-v2 libnss3 libatk1.0-0 libatk-bridge2.0-0 \
+  libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 \
+  libxrandr2 libgbm1 libasound2t64 || true
+
+sudo systemctl enable --now docker || true
+sudo usermod -aG docker "$USER" || true
+
+echo "[2/6] Creating Python virtual environment at $VENV_DIR..."
+if [[ ! -d "$VENV_DIR" ]]; then
+  python3 -m venv "$VENV_DIR"
+fi
+# shellcheck disable=SC1091
+source "$VENV_DIR/bin/activate"
+pip install --upgrade pip wheel
+pip install boto3 pyyaml playwright mitmproxy pytest vllm qwen-vl-utils
+
+echo "[3/6] Installing Playwright Chromium and mitmproxy root CA..."
+python -m playwright install chromium
+mkdir -p "$HOME/.mitmproxy"
+if [[ ! -f "$HOME/.mitmproxy/mitmproxy-ca-cert.pem" ]]; then
+  timeout 5s mitmdump --quiet || true
+fi
+if [[ -f "$HOME/.mitmproxy/mitmproxy-ca-cert.pem" ]]; then
+  sudo cp "$HOME/.mitmproxy/mitmproxy-ca-cert.pem" /usr/local/share/ca-certificates/mitmproxy.crt
+  sudo update-ca-certificates
+fi
+
+echo "[4/6] Cloning baseline repositories under $THIRD_PARTY_DIR..."
+mkdir -p "$THIRD_PARTY_DIR"
+if [[ ! -d "$THIRD_PARTY_DIR/cobra/.git" ]]; then
+  git clone https://github.com/gz290/COBRA.git "$THIRD_PARTY_DIR/cobra" || true
+fi
+if [[ ! -d "$THIRD_PARTY_DIR/sa-cua/.git" ]]; then
+  git clone https://github.com/sa-cua/SA-CUA.git "$THIRD_PARTY_DIR/sa-cua" || true
+fi
+
+echo "[5/6] Verifying AWS IAM role credentials for Bedrock (no static keys)..."
+python - <<'PY'
+import boto3
+sts = boto3.client("sts")
+print("IAM Caller Identity:", sts.get_caller_identity().get("Arn", "unknown"))
+PY
+
+echo "[6/6] Setup complete. To launch local vLLM for Qwen2.5-VL-7B on A10G (24 GB VRAM), run:"
+cat <<'CMD'
+  source .venv/bin/activate
+  python -m vllm.entrypoints.openai.api_server \
+    --model Qwen/Qwen2.5-VL-7B-Instruct \
+    --host 127.0.0.1 \
+    --port 8000 \
+    --dtype bfloat16 \
+    --quantization fp8 \
+    --gpu-memory-utilization 0.88 \
+    --max-model-len 8192 \
+    --max-num-seqs 1 \
+    --limit-mm-per-prompt '{"image": 2}'
+CMD

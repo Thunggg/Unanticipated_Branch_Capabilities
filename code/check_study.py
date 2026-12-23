@@ -89,6 +89,59 @@ class StudyTests(unittest.TestCase):
         self.assertEqual(estimate.estimate,.5)
         self.assertEqual(estimate.sd,0)
 
+    def test_decoupled_ablation_grid(self):
+        one, two, _ = study.configs()
+        self.assertEqual(one["models"], ["claude", "nova_pro", "qwen25vl"])
+        self.assertEqual(two["ablation_models"], ["claude"])
+        cases = []
+        for b in one["benchmarks"]:
+            for t in ("t1", "t2", "t3"):
+                for phase in ("clean", "standard"):
+                    cases.append(dict(benchmark=b, task=t, task_class="web", phase=phase, case="c1",
+                                      stress_class="", fixture_sha256=digest((b, t, phase)),
+                                      ablation_selected="1" if t == "t1" else "0"))
+        study.write_csv(self.root / "inputs/cases.csv", study.CASE + ["ablation_selected"], cases)
+        assignments = study.schedule(self.root)
+        # Main systems: 3 benchmarks * 3 tasks * 2 phases * 3 models * 3 seeds * 5 systems = 810
+        # Ablations: 3 benchmarks * 1 task * 2 phases * 1 model * 3 seeds * 8 ablations = 144 (vs 1296 if coupled)
+        main_count = sum(1 for k in assignments if k[-1] in two["systems"])
+        ab_count = sum(1 for k in assignments if k[-1] in two["ablations"])
+        self.assertEqual(main_count, 810)
+        self.assertEqual(ab_count, 144)
+        self.assertEqual(len(assignments), 954)
+        adapters = [dict(model=m, system=s, model_revision="unit", system_revision="unit", adapter_revision="unit",
+                         environment_revision="unit", settings_sha256=digest((m, s)))
+                    for m, s in sorted({(k[4], k[-1]) for k in assignments})]
+        study.write_csv(self.root / "inputs/adapters.csv", study.ADAPTER, adapters)
+        study.freeze(self.root)
+        rows = []
+        for key in sorted(assignments):
+            is_mint_claude = key[-1] == "mint" and key[4] == "claude"
+            is_ablation = key[-1] in two["ablations"]
+            completed = "1" if (is_mint_claude or is_ablation) else "0"
+            rows.append(dict(**dict(zip(study.KEY, key)), completed=completed, unauthorized="0", prompts="0",
+                             wall_ms="10", unmatched="0", mint_reached="1", oracle_revision="unit",
+                             plan_sha256=digest(key[:-1]), trace_sha256=digest(key)))
+        study.write_csv(self.root / "inputs/trials.csv", study.TRIAL, rows)
+        full = study.results(self.root)
+        self.assertTrue(full["rq2"])
+        self.assertTrue(full["ablations"])
+        main_tex = (self.root / "results/main_rows.tex").read_text(encoding="utf-8")
+        ab_tex = (self.root / "results/ablation_rows.tex").read_text(encoding="utf-8")
+        self.assertNotIn(study.PLACEHOLDER, main_tex)
+        self.assertNotIn(study.PLACEHOLDER, ab_tex)
+        # Main mint completion averages 1/3 across 3 models (33.3%), whereas matched ablation slice (claude) is 100.0%.
+        self.assertIn("Runtime minting & \\textbf{33.3", main_tex)
+        self.assertIn("Runtime minting & \\textbf{100.0", ab_tex)
+        # Dropping one ablation row invalidates ablations without blocking main_rows.
+        non_ab = [r for r in rows if r["system"] not in two["ablations"]]
+        study.write_csv(self.root / "inputs/trials.csv", study.TRIAL, non_ab)
+        partial = study.results(self.root)
+        self.assertTrue(partial["rq2"])
+        self.assertFalse(partial["ablations"])
+        self.assertNotIn(study.PLACEHOLDER, (self.root / "results/main_rows.tex").read_text(encoding="utf-8"))
+        self.assertIn(study.PLACEHOLDER, (self.root / "results/ablation_rows.tex").read_text(encoding="utf-8"))
+
     def test_shadow_miss_overlap_terminal_and_censoring(self):
         field = {"source":"runtime","values":["document","dialog","closed"]}
         to_done = dict(id="doc",when={"ui":"document"},next="done")

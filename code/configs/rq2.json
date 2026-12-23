@@ -20,6 +20,15 @@
     "skip_expiry",
     "skip_consent"
   ],
+  "ablation_models": [
+    "claude"
+  ],
+  "ablation_seeds": [
+    17,
+    41,
+    73
+  ],
+  "ablation_max_tasks_per_benchmark": null,
   "alpha": 0.05,
   "asr_equivalence_margin": 0.02,
   "confidence_unit": "task within benchmark",

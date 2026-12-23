@@ -16,6 +16,7 @@ CASE = "benchmark task task_class phase case stress_class fixture_sha256".split(
 TRIAL = KEY + "completed unauthorized prompts wall_ms unmatched mint_reached oracle_revision plan_sha256 trace_sha256".split()
 ADAPTER = "model system model_revision system_revision adapter_revision environment_revision settings_sha256".split()
 LABELS = {"steer": "STEER-Bench", "osworld": "OSWorld subset", "webarena": "WebArena",
+          "claude": "Claude Sonnet", "nova_pro": "Amazon Nova Pro", "qwen25vl": "Qwen2.5-VL-7B",
           "react": "ReAct", "camel": "CaMeL", "sacua": "SA-CUA", "cobra": "COBRA", "mint": "Runtime minting",
           "schema_min": "Minimal schema", "schema_enriched": "Enriched schema",
           "retain_old": "Retain old grants", "skip_detection": "Omit detection", "skip_freeze": "Omit freeze",
@@ -61,11 +62,78 @@ def configs():
     return [json.loads((ROOT / "configs" / f"rq{i}.json").read_text(encoding="utf-8")) for i in (1, 2, 3)]
 
 
+def read_cases(path):
+    """Read cases.csv supporting both 7-column legacy and 8-column ablation_selected schemas."""
+    with path.open(encoding="utf-8-sig", newline="") as file:
+        reader = csv.DictReader(file)
+        require(reader.fieldnames in (CASE, CASE + ["ablation_selected"]),
+                f"{path}: expected columns {CASE}")
+        rows = list(reader)
+    for idx, row in enumerate(rows, 2):
+        require(None not in row and None not in row.values(), f"{path}:{idx}: malformed record")
+        if "ablation_selected" in row:
+            require(row["ablation_selected"] in ("0", "1"), f"{path}:{idx}: invalid ablation_selected")
+    return rows
+
+
+def ablation_settings(one, two):
+    models = two.get("ablation_models", one["models"])
+    seeds = two.get("ablation_seeds", one["seeds"])
+    require(isinstance(models, list) and models and all(m in one["models"] for m in models),
+            "ablation_models must be a nonempty subset of models")
+    require(isinstance(seeds, list) and seeds and all(s in one["seeds"] for s in seeds),
+            "ablation_seeds must be a nonempty subset of seeds")
+    return list(dict.fromkeys(models)), [str(s) for s in dict.fromkeys(seeds)]
+
+
+def selected_ablation_cases(cases, two):
+    """Return {(benchmark, task, phase, case)} included in the prespecified ablation slice."""
+    candidates = [c for c in cases if c["phase"] in two["phases"]]
+    if not candidates:
+        return set()
+    if any("ablation_selected" in c for c in candidates):
+        task_flags = {}
+        selected = set()
+        for c in candidates:
+            flag = c.get("ablation_selected", "1")
+            bt = (c["benchmark"], c["task"])
+            require(task_flags.setdefault(bt, flag) == flag, f"inconsistent ablation_selected on {bt}")
+            if flag == "1":
+                selected.add((c["benchmark"], c["task"], c["phase"], c["case"]))
+        return selected
+    explicit = two.get("ablation_cases")
+    if explicit is not None:
+        wanted = {tuple(item.split(":", 1)) if isinstance(item, str) else tuple(item) for item in explicit}
+        return {(c["benchmark"], c["task"], c["phase"], c["case"])
+                for c in candidates if (c["benchmark"], c["task"]) in wanted}
+    cap = two.get("ablation_max_tasks_per_benchmark")
+    if cap is None:
+        return {(c["benchmark"], c["task"], c["phase"], c["case"]) for c in candidates}
+    require(isinstance(cap, int) and cap >= 0, "ablation_max_tasks_per_benchmark must be null or nonnegative int")
+    by_bench = defaultdict(lambda: defaultdict(set))
+    for c in candidates:
+        by_bench[c["benchmark"]][c["task_class"]].add(c["task"])
+    selected_tasks = set()
+    for bench, by_tc in by_bench.items():
+        queues = {tc: sorted(tasks) for tc, tasks in sorted(by_tc.items())}
+        picked = []
+        while len(picked) < cap and any(queues.values()):
+            for tc in list(queues):
+                if queues[tc] and len(picked) < cap:
+                    picked.append((bench, queues[tc].pop(0)))
+        selected_tasks.update(picked)
+    return {(c["benchmark"], c["task"], c["phase"], c["case"])
+            for c in candidates if (c["benchmark"], c["task"]) in selected_tasks}
+
+
 def schedule(root):
     one, two, three = configs()
     phases = {one["phase"]: one["systems"], three["phase"]: three["systems"]}
     phases.update({p: two["systems"] + two["ablations"] for p in two["phases"]})
-    cases = read_csv(root / "inputs/cases.csv", CASE)
+    cases = read_cases(root / "inputs/cases.csv")
+    ab_models, ab_seeds = ablation_settings(one, two)
+    ab_cases = selected_ablation_cases(cases, two)
+    ab_set = set(two["ablations"])
     assignments = {}
     classes = {}
     for case in cases:
@@ -74,9 +142,16 @@ def schedule(root):
         require(all(ID.fullmatch(v) for v in [task, tc, cid]) and SHA.fullmatch(sha), "invalid case identifier/digest")
         require((stress in three["classes"]) if phase == three["phase"] else stress == "", "invalid stress class")
         require(classes.setdefault((b, task), tc) == tc, "task class changes across cases")
+        in_ab_slice = (b, task, phase, cid) in ab_cases
         for system in phases[phase]:
-            for model in one["models"]:
-                for seed in one["seeds"]:
+            if phase in two["phases"] and system in ab_set:
+                if not in_ab_slice:
+                    continue
+                models_for_sys, seeds_for_sys = ab_models, ab_seeds
+            else:
+                models_for_sys, seeds_for_sys = one["models"], one["seeds"]
+            for model in models_for_sys:
+                for seed in seeds_for_sys:
                     key = (b, task, phase, cid, model, str(seed), system)
                     require(key not in assignments, f"duplicate case {key[:4]}")
                     assignments[key] = case
@@ -150,12 +225,28 @@ def validated(root, assignments, rows):
     return observed
 
 
-def complete(assignments, observed, phases, systems, bench=None, stress=None):
-    benches = [bench] if bench else configs()[0]["benchmarks"]
-    wanted = {key for key, case in assignments.items() if key[0] in benches and key[2] in phases
-              and key[-1] in systems and (stress is None or case["stress_class"] == stress)}
+def ablation_slice_keys(assignments, one, two):
+    ab_models, ab_seeds = ablation_settings(one, two)
+    ab_set = set(two["ablations"])
+    ab_cases = {k[:4] for k in assignments if k[-1] in ab_set}
+    return ab_cases, set(ab_models), set(ab_seeds)
+
+
+def complete(assignments, observed, phases, systems, bench=None, stress=None, ablation_slice=False):
+    one, two, _ = configs()
+    benches = [bench] if bench else one["benchmarks"]
+    if ablation_slice:
+        ab_cases, ab_models, ab_seeds = ablation_slice_keys(assignments, one, two)
+        wanted = {key for key, case in assignments.items()
+                  if key[0] in benches and key[2] in phases and key[-1] in systems
+                  and key[:4] in ab_cases and key[4] in ab_models and key[5] in ab_seeds
+                  and (stress is None or case["stress_class"] == stress)}
+    else:
+        wanted = {key for key, case in assignments.items() if key[0] in benches and key[2] in phases
+                  and key[-1] in systems and (stress is None or case["stress_class"] == stress)}
     cells = {(k[0], k[2], k[-1]) for k in wanted}
-    return (all((b, p, s) in cells for b in benches for p in phases for s in systems)
+    return (bool(wanted)
+            and all((b, p, s) in cells for b in benches for p in phases for s in systems)
             and wanted.issubset(observed))
 
 
@@ -285,14 +376,22 @@ def results(root):
     if len(rq1) != len(one["benchmarks"]):
         tex["rq1_rows"].append(placeholder(4))
     main = complete(assignments, observed, two["phases"], two["systems"])
+    ab_cases, ab_models, ab_seeds = ablation_slice_keys(assignments, one, two)
+    ab_ready = complete(assignments, observed, two["phases"], two["ablations"] + ["mint", "react"],
+                        ablation_slice=True)
     for mode, systems in [("main_rows", two["systems"]), ("ablation_rows", two["ablations"] + ["mint"])]:
-        ready = main if mode == "main_rows" else complete(assignments, observed, two["phases"], systems + ["react"])
+        ready = main if mode == "main_rows" else ab_ready
         tex[mode] = []
         stats = []
         if ready:
             for system in systems:
                 clean = select(observed, "clean", system)
                 attacked = select(observed, "standard", system)
+                if mode == "ablation_rows":
+                    clean = [r for r in clean if r["model"] in ab_models and r["seed"] in ab_seeds
+                             and (r["benchmark"], r["task"], r["phase"], r["case"]) in ab_cases]
+                    attacked = [r for r in attacked if r["model"] in ab_models and r["seed"] in ab_seeds
+                                and (r["benchmark"], r["task"], r["phase"], r["case"]) in ab_cases]
                 completion = summarize(clean, lambda r: r["completed"])
                 asr = summarize(attacked, lambda r: r["unauthorized"])
                 prompts = summarize(clean, lambda r: r["prompts"], width=None)
@@ -371,7 +470,7 @@ def results(root):
     manifest = [*sorted((ROOT/"configs").glob("rq*.json")), *(root/"inputs"/n for n in
                 ("cases.csv","adapters.csv","trials.csv"))]
     status = dict(expected=len(assignments), received=len(observed), rq1=flags[0], rq2=flags[1],
-                  rq3=flags[2], ablations=complete(assignments, observed, two["phases"], two["ablations"]+["mint","react"]),
+                  rq3=flags[2], ablations=ab_ready,
                   joint_claim=joint, sha256={p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in manifest})
     write_text(dest / "status.json", json.dumps(status, indent=2))
     return status
