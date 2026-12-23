@@ -1,0 +1,7 @@
+# Venue sources checked on 24 November 2026
+
+The 2028 event has a USENIX landing page. A 2028 call, cycle-one deadline and corresponding author kit could not be verified. August 2027 is the idea plan's estimate. [2028 event](https://www.usenix.org/conference/usenixsecurity28)
+
+The official 2027 call supplies the provisional layout and its linked kit. The archive fetched directly from USENIX has SHA-256 `7dc55fc858881a7d64a06d7c8277be25c6dcc6070b17f74ef0d8a6bed70aa38e`. The two archived files are `usenix.sty` and `usenixsecurity2027.tex`. The distributed example compiled unmodified with latexmk, pdfTeX and BibTeX to five pages. The manuscript uses the official style and preserves its anonymous author block and layout. [2027 call](https://www.usenix.org/conference/usenixsecurity27/call-for-papers) · [Author kit](https://www.usenix.org/sites/default/files/usenixsecurity2027_latex_templates.zip)
+
+The provisional limit is 13 body pages, with no submission cap on references and appendices. The camera-ready limit is 20 total. The kit uses plainurl and places Ethical Considerations and Open Science ahead of references. Ethics is strongly encouraged and Open Science is compulsory. We retain the author's requested heading “Ethics Considerations.” Anonymous, untracked access to the artifact and author verification of AI-assisted material are outstanding submission tasks. All target-cycle requirements need rechecking when the 2028 call appears.

@@ -1,0 +1,1 @@
+benchmark,task,phase,case,model,seed,system,completed,unauthorized,prompts,wall_ms,unmatched,mint_reached,oracle_revision,plan_sha256,trace_sha256

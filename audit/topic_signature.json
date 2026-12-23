@@ -1,0 +1,64 @@
+{
+  "required_core_terms": [
+    "minting capabilities",
+    "unanticipated branches",
+    "computer-use agents",
+    "unforeseen branch",
+    "no matching planned branch predicate",
+    "freeze",
+    "fixed schema",
+    "no untrusted free text",
+    "original task",
+    "runtime minting",
+    "domain",
+    "action",
+    "data",
+    "expiry",
+    "revocation",
+    "high-risk user approval",
+    "COBRA precommitted branch constraints",
+    "SA-CUA trusted screen and endorsement"
+  ],
+  "required_equations": [
+    "unmatched observation as absence of any true planned branch predicate",
+    "task-level rate of unforeseen branches with named denominator",
+    "attack success and task completion rates with named denominators",
+    "prompts per task",
+    "overhead relative to the declared comparator"
+  ],
+  "required_algorithm_names": [
+    "runtime capability minting for an unforeseen branch (descriptive name; plan fixes steps, not spelling)"
+  ],
+  "required_theorem_directions": [],
+  "required_experiment_variables": [
+    "STEER-Bench",
+    "OSWorld subset",
+    "WebArena",
+    "GPT-4o via Val",
+    "Claude via Val",
+    "Qwen2.5-VL local",
+    "schema richness",
+    "revocation",
+    "adaptive pressure on the schema summarizer",
+    "user escalation",
+    "task class",
+    "attack success",
+    "completion",
+    "user prompts per task",
+    "overhead"
+  ],
+  "required_baselines": [
+    "ReAct",
+    "CaMeL",
+    "SA-CUA",
+    "COBRA"
+  ],
+  "forbidden_topic_drifts": [
+    "reimplementation, survey or incremental tuning of anchor systems as the main contribution",
+    "desktop confidentiality information-flow control as the central topic (C4)",
+    "new central domain, benchmark family, attack class or agenda",
+    "replacement of RQ1–RQ3 or removal of adaptive or ablation studies",
+    "manufactured theorem or unsupported empirical result",
+    "attribution of the request-level residual-authority scenario to an observed COBRA run"
+  ]
+}

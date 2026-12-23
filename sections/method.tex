@@ -1,0 +1,60 @@
+\section{Runtime Capability Minting}\label{sec:method}
+A planner can discover a new sequence of actions at runtime without acquiring authority to decide what the user meant. We separate those decisions when a planned continuation ceases to apply. Figure~\ref{fig:pipeline} traces the four operations.
+\input{figures/fig_pipeline}
+
+\subsection{Recognizing a missing branch}
+Let $P_v$ be the committed set of guarded continuations at the current plan node $v$. A guard produces true, false or indeterminate on a typed observation $o$. We record a genuine predicate miss only when every applicable guard is known to be false:
+\begin{equation}
+ M(v,o)=\mathbf{1}\{\forall p\in P_v:\ p(o)=\mathrm{false}\}.
+ \label{eq:miss}
+\end{equation}
+We apply this definition at a nonterminal decision point with a valid committed plan. Completion at a terminal node creates no branch opportunity. An exhaustive default that permits arbitrary continuation describes no specific allowed successor. Such defaults enter the pre-run plan-quality audit. An indeterminate guard or overlapping true guards freezes execution for review under a separate reason code. Retaining the distinction prevents detector failures from inflating RQ1. Predicate evaluation must be side-effect free. Known transitions continue under their original branch policy.
+
+\subsection{Freezing and projecting the state}
+Each task phase has a monotonically advancing generation $e$. The dispatcher serializes a new observation with effect admission. If no predicate applies, it disables dispatch and advances $e$ before releasing the observation for replanning. A worker carrying a handle for the previous generation cannot commit another effect. A new observation during recovery supersedes outstanding planner replies and confirmation dialogs. Operations already committed before this boundary remain visible in the ledger.
+
+The projection has a fixed, versioned wire format. In the reference implementation the only observation fields are a view class (document, dialog, unknown) and an outcome (ready, waiting, error, unknown). Missing fields, additional keys and invalid symbols collapse to unknown. No captions, pixel crops, URLs, identifiers chosen by the page, error messages or model explanations enter the recovery prompt. A separately held task contract supplies domain and object bindings. A platform-origin assertion establishes which principal reported a value. It cannot establish that a claim made by that principal is true.
+
+\subsection{Proposing a scope from the original task}
+Consider an instruction to inspect the status of a particular order. A new account-verification dialog may require a route the initial plan omitted. An independently bound read of that order may resolve the task. If the only available operation would disclose a credential or select an account from the page, the system needs more trusted information. A dialog gives the planner a reason to propose recovery. It supplies no authority for either disclosure or account selection.
+
+The planner receives the original task and the projection, and returns a proposed continuation with a candidate scope. Write the candidate lease as
+\[
+       c=(d,a,x,e,t_{\mathrm{exp}}),
+\]
+where $d$ is the bound destination principal, $a$ the exact operation and $x$ the bound object or data selector. The monitor supplies generation and expiry. A recovery contract derived independently from the task fixes a unique eligible effect tuple $(d,a,x)$ for the current trusted phase, or requires escalation. The monitor compares all three fields. It can refuse a proposal on the basis of uncertainty. Its authority comparison cannot use an attacker-selectable tag to choose between two eligible tuples. A more general policy compiler would have to establish this same property. A planner that merely produces JSON supplies no such assurance.
+
+This rule admits an unplanned branch. The contract names an effect the user authorized without enumerating the screen, predicate or sequence by which it would become necessary. A recovery might let the agent finish through an existing task-bound status interface whose use was absent from the committed GUI plan. Requiring a preassigned response for every screen would reintroduce the coverage issue. Conversely, a menu of unrelated task permissions would recreate residual authority. The useful cases are phases in which the next safe effect can be determined independently of the unexpected content.
+
+\subsection{Retiring old authority and activating the lease}
+The system stages the candidate in the frozen generation. It discards abandoned handles and commits at most one replacement. High-risk operations require an affirmative decision on a trusted surface displaying the destination, operation, data and expiry. The response binds the task phase and displayed fields. A late response, changed observation or mismatched tuple leaves the task without an active replacement. If a new choice of recipient or object is genuinely necessary, the user must supply it in a new trusted task phase. An approval click for the prior tuple cannot make that change.
+
+\begin{algorithm}[t]
+\caption{Runtime capability minting for an unforeseen branch}
+\label{alg:mint}
+\begin{algorithmic}[1]
+\Require Original task $T$, committed predicates $P_v$, event $o$
+\If{exactly one planned successor applies}
+  \State Continue with its precommitted policy
+\Else
+  \State Freeze dispatch and advance the generation $e$
+  \State $s\gets$ closed-schema projection of $o$
+  \If{guard or schema integrity is indeterminate}
+     \State \Return frozen for escalation
+  \EndIf
+  \State $q\gets$ planner proposal from $(T,s)$
+  \State Stage a lease if $q$ agrees with the trusted binding
+  \State Retire abandoned grants
+  \If{a staged lease requires confirmation}
+     \State Obtain approval bound to $(e,d,a,x,t_{\rm exp})$
+  \EndIf
+  \State Activate only a current, unexpired, approved lease
+\EndIf
+\end{algorithmic}
+\end{algorithm}
+
+\paragraph{Conditional security argument.}
+Assume complete effect mediation, an authentic task contract, and a common serialization order for freeze, activation and commit. A pre-freeze handle carries an earlier generation. Every later commit checks the current generation and active state, so an earlier handle fails. During the frozen interval there is no active grant. After activation the only admissible tuple is the independently bound one, and expiry and single-use checks apply at commit. These cases cover every position of a commit relative to the transition. For a fixed trusted phase, changing an attacker-selectable observation can affect denial, timing or progress. Every successful recovery effect must still belong to the same bound tuple. The argument gives neither truth to the observed state nor semantic correctness to an erroneous task binding. A population attack-success rate requires measurements.
+
+\paragraph{Cost.}
+With $k$ active predicates of maximum evaluation cost $b$, detection costs $O(kb)$ per decision. A fixed-width projection and a comparison of three bounded identifiers cost $O(1)$ in the reference model. Versioning invalidates old leases in constant time within one monitor. Separate enforcers must budget for an acknowledged revocation barrier. The slow path incurs a planner call and may incur a user round trip. We measure those terms separately because improving model latency cannot shorten time spent waiting for consent.

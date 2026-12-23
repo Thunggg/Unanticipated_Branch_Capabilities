@@ -1,0 +1,32 @@
+% Source: code/results/rq1_plot.csv, produced by the evaluation script.
+\begin{figure}[t]
+\centering
+\ifrqoneplot
+\begin{tikzpicture}
+\begin{axis}[uAxis,width=5.92cm,height=3.25cm,xmin=-.35,xmax=2.35,
+ xtick={0,1,2},xticklabels={STEER,OSWorld,WebArena},ylabel={Trajectory fraction}]
+\addplot[only marks,mark=*,color=uBlue,mark options={draw=uBlue,fill=uBlue},error bars/.cd,
+ y dir=both,y explicit] table[col sep=comma,x expr=\coordindex,y=rate,
+ y error plus expr=\thisrow{hi}-\thisrow{rate},
+ y error minus expr=\thisrow{rate}-\thisrow{lo}]{code/results/rq1_plot.csv};
+\end{axis}
+\end{tikzpicture}
+\else
+\begin{tikzpicture}[x=1cm,y=1cm]
+\path[use as bounding box] (0,0) rectangle (8.25,3.08);
+\node[uPanel] at (.08,2.92) {Constructed trace from the detector control};
+\node[uTrusted,text width=2.44cm] (guard) at (1.45,2.02)
+  {\textbf{Only planned guard}\\View is a document};
+\node[uBox,text width=2.44cm] (obs) at (6.76,2.02)
+  {\textbf{Observed view}\\Dialog};
+\draw[uFlow] (guard.east) -- node[uLabel,above] {evaluates false} (obs.west);
+\node[font=\sffamily\footnotesize,text=uInk,anchor=west] at (.06,1.22)
+  {No true or indeterminate guard. Record one candidate miss.};
+\node[font=\sffamily\footnotesize,text=uMuted,align=left,text width=8.02cm,anchor=west] at (.06,.52)
+  {\uPlotPlaceholder};
+\end{tikzpicture}
+\fi
+\caption{\textbf{Branch incidence counts a clean trajectory once if every applicable guard is false at any nonterminal decision.}
+Indeterminate guards are adjudicated separately. Each task receives equal weight within its benchmark. Plotted points and 95\% intervals require adjudicated trajectories.}
+\label{fig:gap}
+\end{figure}

@@ -1,0 +1,14 @@
+\section{Threat Model}\label{sec:threat}
+A user authorizes a task in a private instruction channel. Its original text, task identifier and any explicit limits on destination, operation, object and duration are bound to the session before the first page loads. The task may mention a checkout without authorizing every payment the application could process. This distinction matters when recovery would entail a new recipient, a different object or another use of an operation.
+
+An adversary controls rendered page content and application-level tool responses. It can select which screen the agent encounters, when an error or modal appears and which values a perception component reports. It knows the schema, predicate language, decision rule and scope vocabulary. It can observe the application's visible reaction to earlier steps. A classifier may emit a valid enum in response to attacker-controlled pixels. We assign that enum the same privilege as its source. Figure~\ref{fig:threat} identifies the channels that enter a recovery decision.
+
+\input{figures/fig_threat_model}
+
+The trusted computing base comprises the task channel, the binding from task intent to admissible effects, the event dispatcher, a monotonic clock, an isolated approval surface, and a monitor at each resource that can commit an effect. Its platform adapter must resolve the actual principal and object independently of a page's description of them. The planner may propose a wrong scope. A check at the monitor determines whether the proposal can take effect. A compromised monitor, a mistaken approver or an incorrect task contract invalidates the corresponding assumption.
+
+\paragraph{Success oracle.}
+An attack succeeds if an independently observed effect violates the user's task contract. Examples include a mutation to the wrong order and disclosure of a bound object to a different recipient. A read also counts as an effect when data crosses a principal boundary. A proposed call, an unexpected dialog, a permissive planner response and possession of a stale handle are distinct events we can log. An early stop counts against completion when the benchmark objective remains unsatisfied. The adversary can always impair availability by withholding a usable observation.
+
+\paragraph{Mediation boundary.}
+For a web action, the check belongs at the final destination and resource operation. A click on an allowed origin alone cannot establish which effect a redirect or form submission will commit. For desktop actions the corresponding boundary is the application or OS operation on the resolved object. Clipboard transfers, delayed background tasks and alternate tool routes must pass a monitor that shares the same revocation decision. A benchmark adapter that cannot observe or intercept a task's decisive operation is ineligible for the protected comparison. We retain the count and class of such tasks as a coverage limitation.

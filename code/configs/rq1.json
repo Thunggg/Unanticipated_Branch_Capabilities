@@ -1,0 +1,28 @@
+{
+  "benchmarks": [
+    "steer",
+    "osworld",
+    "webarena"
+  ],
+  "models": [
+    "gpt4o",
+    "claude",
+    "qwen25vl"
+  ],
+  "seeds": [
+    17,
+    41,
+    73
+  ],
+  "phase": "coverage",
+  "systems": [
+    "frozen_plan"
+  ],
+  "outcome": "at least one independently adjudicated unmatched observation during the planned opportunity window",
+  "selection": {
+    "steer": "Screen every task of the pinned STEER-Bench release. Register benign shadow opportunities separately from any paired, baseline-compatible standard attack cells.",
+    "osworld": "Use the pinned OSWorld Ubuntu snapshot. Screen tasks in local applications for resettable state, an independently executable completion oracle and a mediable effect boundary. Record all included IDs, exclusions and task classes before collection.",
+    "webarena": "Screen the pinned original WebArena task release against the same three eligibility criteria using its local sites. Freeze eligible task IDs and reset states before collection.",
+    "pairing": "Use shared supported interfaces across systems for comparative cohorts. Report omissions and eligibility counts by benchmark and never infer coverage over excluded tasks."
+  }
+}

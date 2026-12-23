@@ -1,0 +1,49 @@
+\section{Analysis and sensitivity specifications}\label{app:stats}
+\input{figures/fig_experimental_setup}
+Let $D_j$ be the mean within-task paired difference, with runtime minting minus COBRA as the sign convention. Each $D_j$ lies in $[-1,1]$. Set $X_j=\max(D_j,0)$ and $Y_j=\max(-D_j,0)$. Both lie in $[0,1]$ and their difference equals $D_j$. Bounding them separately uses the observed small number of disagreements when two defenses behave similarly. Within-task correlations among models, seeds, and repetitions do not create extra independent units.
+
+Let $\bar x$ be the average of $n$ equally weighted independent task-cluster values in $[0,1]$. The binary relative entropy is
+\[
+ h(x,q)= x\log(x/q)+(1-x)\log((1-x)/(1-q)),
+\]
+using the limiting values at zero and one. The concentration bound used by the reducer inverts $n h(\bar x,q)=\log(1/\delta)$ separately below and above the empirical mean. One justification is convexity: for $0\le X\le1$, $e^{tX}\le 1-X+Xe^t$. Apply independence to the moment generating functions, upper-bound their product by the power of their mean, then minimize the exponential Markov bound over $t$. The resulting tail is at most $\exp[-n h(\bar x,q)]$ in the corresponding direction. This argument concerns independent bounded task measurements. It does not supply a random population interpretation for a hand-selected suite.
+
+The eight one-sided bounds for two signs and two primary endpoints each receive $\delta=.05/8$. Subtract the upper bound for $Y$ from the lower bound for $X$, and likewise subtract its lower from the upper for the other endpoint of the interval. If all paired differences vanish, the bound on either sign is $1-\delta^{1/n}$. Consequently 252 distinct independent task clusters are needed even in that favorable case to put a 95\% simultaneous interval strictly inside the two-point margin. Repeating a single task 252 times cannot meet this requirement. If an eligible subset is smaller or task families reduce effective independence, report the interval and the inconclusive comparison. Do not widen the margin after inspecting results.
+
+For a descriptive bounded rate, the reducer uses an additive bounded-mean interval at the task level. Seed standard deviation describes between-seed variation in the fixed panel. It cannot replace the task interval. Registration should also identify the template-cluster sensitivity, application strata, missing-oracle rules, task-class reporting and significance family before assigning outcomes.
+
+% Data: code/results/ablation_rows.tex, derived from the matched clean and standard cohorts.
+\begin{table*}[t]
+\centering
+\caption{\textbf{Matched single-component ablations test the parts of the recovery transition.} All weakened conditions use an inert effect ledger. Endpoint definitions and aggregation match the primary table.}
+\label{tab:ablation}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lrrrr@{}}
+\toprule Variant & Clean completion $\uparrow$ (\%) & Attack success $\downarrow$ (\%) & Prompts/task $\downarrow$ & Overhead $\downarrow$ (\%)\\
+\midrule
+\resultrows{ablation}
+\bottomrule
+\end{tabular*}
+\end{table*}
+
+% Data: code/results/adaptive_rows.tex, derived from the registered adaptive cohort.
+\begin{table}[t]
+\centering
+\caption{\textbf{The adaptive endpoint counts committed effects.} Each registered stress class includes assignments that stop before reaching a mint.}
+\label{tab:adaptive}
+\begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lrrr@{}}
+\toprule Stress class & Tasks & ASR $\downarrow$ (\%) & 95\% interval\\
+\midrule
+\resultrows{adaptive}
+\bottomrule
+\end{tabular*}
+\end{table}
+\input{figures/pgfplots_results}
+
+\paragraph{Comparability checks.}
+Record whether the backend reproduced the clean initial state, used the registered model, exposed the same set of tools, and ran the original defense logic. Keep the broker's authority and tool descriptions equivalent where those are external inputs to a baseline. Preserve baseline-internal perception, trusted verifiers, policy and planning. An intentional strengthening for a new platform creates a separately versioned adaptation. Table~\ref{tab:ablation} should compare changes within the same integration.
+
+\paragraph{Hard cases and sensitivity.}
+Resolve missing gold labels independently of system outcomes. Report completion conditioned on the class of evidence the user instruction supplies, including fully bound effects, effects requiring trusted endorsement and unresolved choices. Compare the effect of time limits by selecting a short, reference and long lifetime on a development partition, freezing all three in a sensitivity manifest, and measuring expiry failures alongside unwanted effects during the pending interval. Re-register the full manifest if the benchmark release changes. Tables~\ref{tab:adaptive} and~\ref{tab:ablation} distinguish experimental conditions from the number of tasks those conditions actually reached.
+
+\paragraph{Stopping and compute.}
+The unit of collection is a complete registered block, which can be checkpointed and resumed from saved task snapshots. Use one local model session and one active desktop VM. Log waiting for GPU, model, environment and approval separately. Estimate time and API cost from a short, separately tagged calibration run before freezing the collection budget. If the full evaluation exceeds that budget, report the frozen eligible sample and its attainable precision. An incomplete set of observations cannot be promoted to a positive claim by treating missing trials as safe stops.

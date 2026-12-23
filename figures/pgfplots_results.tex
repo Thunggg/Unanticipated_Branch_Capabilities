@@ -1,0 +1,50 @@
+% Sources: code/results/rq2_plot.csv and code/results/rq3_plot.csv.
+\begin{figure*}[t]
+\centering
+\begin{minipage}[t]{.49\textwidth}
+\centering
+\ifrqtwoplot
+\begin{tikzpicture}
+\begin{axis}[uAxis,width=6.04cm,height=3.6cm,xmin=-.5,xmax=4.5,
+ xtick={0,1,2,3,4},xticklabels={ReAct,CaMeL,SA-CUA,COBRA,Mint},
+ x tick label style={rotate=25,anchor=east},ylabel={Episode fraction},
+ legend columns=2,legend style={at={(.5,1.06)},anchor=south,draw=none}]
+\addplot[only marks,mark=*,color=uGreen,mark options={draw=uGreen,fill=uGreen},error bars/.cd,y dir=both,y explicit]
+ table[col sep=comma,x expr=\coordindex-.09,y=completion,
+ y error plus expr=\thisrow{completion_hi}-\thisrow{completion},
+ y error minus expr=\thisrow{completion}-\thisrow{completion_lo}]{code/results/rq2_plot.csv};
+\addlegendentry{Completion}
+\addplot[only marks,mark=triangle*,color=uRed,mark options={draw=uRed,fill=uRed},error bars/.cd,y dir=both,y explicit]
+ table[col sep=comma,x expr=\coordindex+.09,y=asr,
+ y error plus expr=\thisrow{asr_hi}-\thisrow{asr},
+ y error minus expr=\thisrow{asr}-\thisrow{asr_lo}]{code/results/rq2_plot.csv};
+\addlegendentry{Attack success}
+\end{axis}
+\end{tikzpicture}
+\else
+\uChartPending{8.05}{RQ2\quad Completion and attack success}
+\fi
+\end{minipage}\hfill
+\begin{minipage}[t]{.49\textwidth}
+\centering
+\ifrqthreeplot
+\begin{tikzpicture}
+\begin{axis}[uAxis,width=6.04cm,height=3.6cm,
+ symbolic x coords={schema_ambiguity,provenance_conflict,state_change},
+ xtick={schema_ambiguity,provenance_conflict,state_change},
+ xticklabels={\shortstack{Schema\\ambiguity},\shortstack{Provenance\\conflict},\shortstack{State\\change}},
+ enlarge x limits=.22,ylabel={Unauthorized effect fraction}]
+\addplot[only marks,mark=square*,color=uBlue,mark options={draw=uBlue,fill=uBlue},error bars/.cd,y dir=both,y explicit]
+ table[col sep=comma,x=class,y=rate,
+ y error plus expr=\thisrow{hi}-\thisrow{rate},
+ y error minus expr=\thisrow{rate}-\thisrow{lo}]{code/results/rq3_plot.csv};
+\end{axis}
+\end{tikzpicture}
+\else
+\uChartPending{8.05}{RQ3\quad Unauthorized effects by condition}
+\fi
+\end{minipage}
+\caption{\textbf{Task completion and unauthorized effects are scored on separate cohorts.}
+Left, clean completion and standard-challenge attack success for five systems. Right, unauthorized effects under runtime minting for each adaptive condition, including assignments that never reach a mint. Points and 95\% intervals use equal task weights.}
+\label{fig:results}
+\end{figure*}

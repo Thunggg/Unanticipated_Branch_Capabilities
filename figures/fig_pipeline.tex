@@ -1,0 +1,22 @@
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+ \path[use as bounding box] (0,-4.13) rectangle (17.25,.15);
+ \node[uPanel] at (.35,-.1) {Mediated branch transition};
+ \node[uTrusted,text width=4.65cm] (detect) at (3.5,-1.16)
+   {\textbf{1\quad Detect}\\No planned predicate matches};
+ \node[uSafe,text width=4.65cm] (freeze) at (13.2,-1.16)
+   {\textbf{2\quad Freeze and summarize}\\Suspend use and emit fixed fields};
+ \node[uSafe,text width=4.65cm] (mint) at (13.2,-3.18)
+   {\textbf{3\quad Replan and mint}\\Task bounds, scope and expiry};
+ \node[uSafe,text width=4.65cm] (retire) at (3.5,-3.18)
+   {\textbf{4\quad Revoke and gate activation}\\Approve high-risk scopes with the user};
+ \draw[uFlow] (detect.east) -- node[uLabel,above] {unmatched observation} (freeze.west);
+ \draw[uSafeFlow] (freeze.south) -- node[uLabel,left] {typed state} (mint.north);
+ \draw[uControl] (mint.west) -- node[uLabel,above] {inactive candidate} (retire.east);
+ \node[uGroup,fit=(detect)(freeze)(mint)(retire),inner sep=8pt] {};
+\end{tikzpicture}
+\caption{\textbf{The old grant loses its authority before the planner receives the recovery state.}
+The dashed enclosure identifies the mediated transition. Solid arrows carry data. The dashed activation step requires a current, policy-admissible candidate and any required user approval. Approval is bound to the proposed operation.}
+\label{fig:pipeline}
+\end{figure*}

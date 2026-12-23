@@ -1,0 +1,17 @@
+\section{Introduction}\label{sec:intro}
+A shopping assistant is ready to submit an authorized payment when the next screen asks it to verify the account. Its plan has branches for a receipt and for a declined payment. Neither branch describes this screen. If the assistant improvises while its old payment permission remains live, authority granted for checkout follows it into a different interaction. If it stops, it can abandon a task whose status the user already authorized it to check. The security decision lies in what happens between detecting the missing branch and issuing the next effect.
+
+COBRA illustrates one side of this choice. Its trusted planner commits to branch-specific constraints before a quarantined model encounters runtime content~\cite{cobra}. An unforeseen screen provides no authorized new route. The authors discuss residual authority as a weakness of request-level enforcement in their Section~6~\cite{cobra}. Figure~\ref{fig:overview} uses that distinction to separate two outcomes that look identical on screen. A halted checkout and an improvised checkout may both display the verification dialog. Only the latter risks carrying the old payment grant forward. SA-CUA approaches the same boundary through trusted screen labeling and independent endorsement~\cite{sacua}. Where the required semantic fact has no available trusted verifier, a useful next action may remain unresolved.
+
+\input{figures/fig_overview}
+
+We study \emph{minting capabilities for unanticipated branches in computer-use agents}. When no planned predicate matches, the agent freezes current capabilities and reduces the observation to a fixed schema with no untrusted free text. The original task and that schema guide a new proposal. A trusted monitor may mint one expiring capability whose domain, action and data are already justified by the task. It revokes abandoned grants and obtains user approval for high-risk scopes. An agent that cannot bind the next effect from trusted evidence can return to the user with the decision still open.
+
+The difficult case is an attacker who can choose every value in a well-formed schema. A two-valued field suffices to choose between two recipients if a monitor treats that field as authority. Our design lets such a field suppress progress or suggest a recovery, while independently determining the only effect the monitor could authorize. This buys less autonomy than a general replanner. It also gives an evaluator a concrete question: how many unanticipated branches leave a useful, independently determined effect available?
+
+\paragraph{Contributions.}
+\begin{itemize}
+\item We define a three-benchmark measurement of unforeseen branches against plans committed before observation. Its estimand preserves early failures and distinguishes genuine coverage gaps from ambiguous or unobservable states (Section~\ref{sec:gap}). The prevalence estimate awaits clean trajectories.
+\item We specify a four-step recovery transition and implement its authority checks. Under complete mediation, an obsolete handle cannot commit after freeze. An executable ledger exercised 72 finite policy cases and separate transition-boundary checks (Sections~\ref{sec:method}--\ref{sec:impl}).
+\item We specify a paired test against four baselines for better completion at comparable attack success, with separate schema, revocation and adaptive evaluations (Section~\ref{sec:eval}). The comparison has a prespecified two-percentage-point equivalence margin. Its outcome remains open.
+\end{itemize}

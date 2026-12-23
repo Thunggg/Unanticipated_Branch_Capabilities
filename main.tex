@@ -1,0 +1,45 @@
+\documentclass[letterpaper,twocolumn,10pt]{article}
+\PassOptionsToPackage{hyphens}{url}
+\usepackage{algorithm}
+\usepackage{usenix}
+\usepackage{amsmath,booktabs,graphicx}
+\usepackage{algpseudocode}
+\usepackage{tikz,pgfplots}
+\pgfplotsset{compat=1.18}
+\input{figures/tikz_styles}
+\input{code/results/plot_flags}
+\newcommand{\resultrows}[1]{\csname @@input\endcsname{code/results/#1_rows.tex}}
+\hypersetup{pdftitle={Minting Capabilities for Unanticipated Branches in Computer-Use Agents},pdfauthor={},pdfsubject={Authority and recovery in computer-use agents}}
+\title{\Large\bf Minting Capabilities for Unanticipated Branches\\in Computer-Use Agents}
+\author{{\rm Anonymous submission}}
+\date{}
+\begin{document}
+\maketitle
+\input{sections/abstract}
+\input{sections/introduction}
+\input{sections/background}
+\input{sections/threat_model}
+\input{sections/gap_study}
+\input{sections/method}
+\input{sections/implementation}
+\input{sections/experiments}
+\input{sections/discussion}
+\input{sections/related_work}
+\input{sections/conclusion}
+\clearpage
+\input{sections/ethics}
+\input{sections/open_science}
+\begingroup
+% Break long identifier URLs within a column without changing the text geometry.
+\expandafter\def\expandafter\UrlBreaks\expandafter{\UrlBreaks
+\do\a\do\b\do\c\do\d\do\e\do\f\do\g\do\h\do\i\do\j\do\k\do\l\do\m\do\n\do\o\do\p\do\q\do\r\do\s\do\t\do\u\do\v\do\w\do\x\do\y\do\z
+\do\A\do\B\do\C\do\D\do\E\do\F\do\G\do\H\do\I\do\J\do\K\do\L\do\M\do\N\do\O\do\P\do\Q\do\R\do\S\do\T\do\U\do\V\do\W\do\X\do\Y\do\Z
+\do\0\do\1\do\2\do\3\do\4\do\5\do\6\do\7\do\8\do\9}
+\bibliographystyle{plainurl}
+\bibliography{references_verified}
+\endgroup
+\appendix
+\input{appendix/implementation_details}
+\input{appendix/additional_experiments}
+\input{appendix/literature}
+\end{document}

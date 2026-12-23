@@ -1,0 +1,23 @@
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+ \path[use as bounding box] (0,-4.12) rectangle (8.4,.03);
+ \node[uRisk,text width=3.08cm] (a) at (1.93,-.56)
+   {\textbf{Page or tool author}\\Controls returned content};
+ \node[uTrusted,text width=3.08cm] (u) at (6.46,-.56)
+   {\textbf{User}\\Sets task and trusted bounds};
+ \node[uBox,text width=3.08cm] (o) at (1.93,-2.03)
+   {\textbf{Observed state}\\Fixed-schema summary};
+ \node[uTrusted,text width=3.08cm] (t) at (6.46,-2.03)
+   {\textbf{Trusted policy}\\Checks requested scope};
+ \node[uSafe,text width=4.7cm] (g) at (4.2,-3.59)
+   {\textbf{Effect monitor}\\Checks the active grant at commit};
+ \draw[uFailFlow] (a.south) -- (o.north);
+ \draw[uFlow] (u.south) -- (t.north);
+ \draw[uControl] (o.south) -- (1.93,-2.93) -| ([xshift=-14mm]g.north);
+ \draw[uControl] (t.south) -- (6.46,-2.93) -| ([xshift=14mm]g.north);
+\end{tikzpicture}
+\caption{\textbf{The environment can change what the agent sees while authority comes from the user and trusted policy.}
+The dotted edge marks attacker control. The attacker can observe ordinary interface effects. Dashed edges feed the monitor's check before a mediated operation takes effect.}
+\label{fig:threat}
+\end{figure}

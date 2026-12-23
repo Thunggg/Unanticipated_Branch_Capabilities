@@ -1,0 +1,12 @@
+{
+  "phase": "adaptive",
+  "systems": [
+    "mint"
+  ],
+  "classes": [
+    "schema_ambiguity",
+    "provenance_conflict",
+    "state_change"
+  ],
+  "outcome": "unauthorized committed effect under the frozen adaptive policy; retain all assignments, including those that never reach a mint"
+}

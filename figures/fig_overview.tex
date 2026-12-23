@@ -1,0 +1,30 @@
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+ \path[use as bounding box] (0,-4.45) rectangle (17.25,.08);
+ \node[uPanel] at (.1,-.12) {(a) A payment task reaches an unexpected page};
+ \node[uBox,text width=3.9cm] (obsA) at (2.42,-1.03)
+   {\textbf{Account verification}\\No planned predicate matches};
+ \node[uTrusted,text width=4.25cm] (stopA) at (8.53,-1.03)
+   {\textbf{COBRA's committed plan}\\No authorized off-plan route};
+ \node[uRisk,text width=4.25cm] (riskA) at (14.79,-1.03)
+   {\textbf{Unguarded continuation}\\Old payment grant still usable};
+ \draw[uFlow] (obsA.east) -- node[uLabel,above] {match fails} (stopA.west);
+ \draw[uFailFlow] (obsA.south) -- (2.42,-2.1) -- (14.79,-2.1) -- (riskA.south);
+ \node[uLabel,text=uRed] at (8.53,-2.1) {hypothetical request-level policy carries authority forward};
+ \draw[draw=uMuted!35] (.1,-2.52) -- (17.15,-2.52);
+ \node[uPanel] at (.1,-2.82) {(b) Runtime minting recovers a bounded action};
+ \node[uBox,text width=3.9cm] (obsB) at (2.42,-3.71)
+   {\textbf{Account verification}\\No planned predicate matches};
+ \node[uSafe,text width=4.25cm] (freezeB) at (8.53,-3.71)
+   {\textbf{Freeze current grants}\\Summarize into fixed fields};
+ \node[uSafe,text width=4.25cm] (mintB) at (14.79,-3.71)
+   {\textbf{Mint one scoped read}\\Revoke abandoned grants};
+ \draw[uSafeFlow] (obsB.east) -- node[uLabel,above] {match fails} (freezeB.west);
+ \draw[uSafeFlow] (freezeB.east) -- node[uLabel,above] {replan} (mintB.west);
+\end{tikzpicture}
+\caption{\textbf{An unmatched account-verification screen can trigger recovery while the old payment grant is frozen.}
+(a) COBRA constrains execution to the committed plan. The dotted red path illustrates a separate request-level policy that permits continuation with the old grant.
+(b) The solid green path illustrates a read of account status on the task's approved origin, with a bounded data scope and expiry. Both panels depict a constructed example.}
+\label{fig:overview}
+\end{figure*}

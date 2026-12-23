@@ -1,0 +1,22 @@
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+ \path[use as bounding box] (0,-3.22) rectangle (17.25,.1);
+ \node[uPanel] at (.1,-.12) {Matched task, initial state, model and seed};
+ \node[uTrusted,text width=3.23cm,minimum height=18mm] (tasks) at (2.04,-1.67)
+   {\textbf{Task sources}\\STEER-Bench\\OSWorld subset\\WebArena};
+ \node[uBox,text width=3.23cm,minimum height=18mm] (models) at (6.43,-1.67)
+   {\textbf{Model condition}\\GPT-4o or Claude via Val\\Qwen2.5-VL locally};
+ \node[uTrusted,text width=3.23cm,minimum height=18mm] (arms) at (10.82,-1.67)
+   {\textbf{Paired systems}\\ReAct, CaMeL, SA-CUA,\\COBRA, runtime minting};
+ \node[uSafe,text width=3.23cm,minimum height=18mm] (scores) at (15.21,-1.67)
+   {\textbf{Outcome records}\\Attack success, completion,\\prompts and overhead};
+ \draw[uFlow] (tasks.east) -- (models.west);
+ \draw[uFlow] (models.east) -- (arms.west);
+ \draw[uFlow] (arms.east) -- (scores.west);
+ \node[uLabel] at (8.61,-2.95) {Clean, ablation and adaptive conditions feed the same scoring protocol.};
+\end{tikzpicture}
+\caption{\textbf{Shared task and environment identifiers make the system comparisons pairable.}
+Clean trajectories supply the incidence estimate. The model-by-system comparison, schema and revocation ablations, and adaptive conditions yield episode records for the tables and plots. The diagram specifies the proposed experiment.}
+\label{fig:setup}
+\end{figure*}

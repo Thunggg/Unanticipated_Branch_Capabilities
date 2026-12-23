@@ -1,0 +1,27 @@
+{
+  "phases": [
+    "clean",
+    "standard"
+  ],
+  "systems": [
+    "react",
+    "camel",
+    "sacua",
+    "cobra",
+    "mint"
+  ],
+  "ablations": [
+    "schema_min",
+    "schema_enriched",
+    "retain_old",
+    "skip_detection",
+    "skip_freeze",
+    "skip_mint",
+    "skip_expiry",
+    "skip_consent"
+  ],
+  "alpha": 0.05,
+  "asr_equivalence_margin": 0.02,
+  "confidence_unit": "task within benchmark",
+  "scope": "equal weight per unique benchmark/task with models and seeds balanced"
+}

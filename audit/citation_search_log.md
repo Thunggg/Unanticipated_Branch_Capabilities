@@ -1,0 +1,18 @@
+# Citation search and verification
+
+The search snapshot is 24 November 2026. Verification began with the U9 plan, corpus index, source metadata, reading guide and the two supplied papers. The initial candidate pool was expanded through the anchor bibliographies, exact-title searches and primary-source records. It comprises 76 distinct candidate publications or standards. The final bibliography contains 61 and the exclusion log accounts for the other 15. OpenReview and arXiv editions of the same paper count once.
+
+## Search record
+
+| Search family | Representative query or lookup | Records and selection |
+|---|---|---|
+| Anchor identity | Exact COBRA and SA-CUA titles, OpenReview identifiers, alternate SA-CUA title | The index supplied the submission identifiers. Named arXiv versions and local full texts establish the citable identities. DBLP discovery was supplemented by primary records when its direct endpoint presented a browser challenge. See [anchor verification](anchor_verification.md). |
+| Branch and privilege control | “runtime capability minting,” “unforeseen branches,” “task-centric access control,” “policy update” and “restricted diagnostics” with agent or CUA | Compared plan deviations, provenance, lease validation, task completion, and grant withdrawal as separate mechanisms. See the [novelty audit](novelty_check.md). |
+| Neighboring policy mechanisms | Exact titles or system names for IntentCap, DRIFT, Baya, AgentSentry, Fides, Task Shield, IPIGuard, MENTOR, AgentSpec, VIGIL and CapLite | Looked for the check, the information provided to the checker and the effect boundary. Author copies, arXiv, IEEE, ACM, ACL Anthology, PMLR and official conference records were used. |
+| Agent-security measurement | “agent security benchmark,” “computer-use agents attempt rate,” “adaptive evaluation,” “completion under policy,” and “task underspecification” | Retained methods that justify a specific denominator, controlled condition or outcome distinction. Adjacent benchmarks inform interpretation without entering the experiment grid. |
+| Named baseline, environment and model | Exact titles for ReAct, OSWorld, WebArena, AgentDojo, Qwen2.5-VL, GPT-4o System Card and the Claude computer-use addendum | Crossref or proceedings supplied archival venue, authors and pages where issued. Organizational publications identify the API model families. |
+| Enforcement semantics | Exact titles for complete mediation, Capsicum, Macaroons and the confused deputy; RFC titles for origins, authorization details, target resources, status, expiry and retries | Used NDSS, USENIX, publisher metadata, authors' full text, and RFC Editor full text plus IETF bibliographic XML. The standards are design comparisons, not dependency or conformance claims. |
+
+Each included row names the claim, evidence level, primary verification location and manuscript use. The classes contain 27 full-text checks and 34 abstract-only checks. For the latter, the allowed claim is confined to the authors' description in the abstract. A primary record with a page span contributes those pages; records lacking assigned proceedings pages use their persistent identifier or stable URL. Neither the numerical citation count nor the outcomes of keyword searches establish novelty.
+
+The 41 source records from COBRA through ToolSafe (after removing the three model records) and Greshake, AgentVigil, and related evaluation papers comprise the topic-centered cluster. Classification by the concrete source uses is given in [the consistency report](citation_consistency_report.md). No paper is cited for another project's effect size.

@@ -1,0 +1,44 @@
+% U9 diagrams are drawn at publication size. All node and edge labels are 8 pt or larger.
+\usetikzlibrary{arrows.meta,positioning,calc,fit,backgrounds,shapes.geometric,shapes.symbols,decorations.pathreplacing,patterns,matrix}
+\definecolor{uInk}{HTML}{21323D}
+\definecolor{uMuted}{HTML}{52616D}
+\definecolor{uBlue}{HTML}{315F84}
+\definecolor{uGreen}{HTML}{226346}
+\definecolor{uRed}{HTML}{9A3933}
+\definecolor{uPurple}{HTML}{665087}
+\definecolor{uPaper}{HTML}{F1F3F4}
+\definecolor{uPaleBlue}{HTML}{EAF2F7}
+\definecolor{uPaleRed}{HTML}{FCF0ED}
+\definecolor{uPaleGreen}{HTML}{EAF4ED}
+\definecolor{uPalePurple}{HTML}{F2EFF6}
+\tikzset{
+ uBox/.style={rectangle,rounded corners=2pt,draw=uMuted,fill=uPaper,text=uInk,line width=.55pt,align=center,inner xsep=4pt,inner ysep=4pt,outer sep=0pt,font=\sffamily\footnotesize,minimum height=10mm},
+ uTrusted/.style={uBox,draw=uBlue,fill=uPaleBlue},
+ uRisk/.style={uBox,rounded corners=0pt,draw=uRed,fill=uPaleRed,line width=.75pt},
+ uSafe/.style={uBox,draw=uGreen,fill=uPaleGreen,double=uPaleGreen,double distance=.8pt,line width=.48pt},
+ uFlow/.style={-{Stealth[length=4.2pt,width=3.4pt]},draw=uBlue,line width=.65pt,shorten >=2pt,shorten <=2pt},
+ uFailFlow/.style={uFlow,draw=uRed,densely dotted,line width=1pt},
+ uSafeFlow/.style={uFlow,draw=uGreen,line width=.9pt},
+ uControl/.style={uFlow,draw=uInk,dashed},
+ uGroup/.style={draw=uMuted,dashed,rounded corners=3pt,line width=.55pt,inner sep=6pt},
+ uLabel/.style={fill=white,text=uMuted,inner sep=1.25pt,align=center,font=\sffamily\footnotesize},
+ uPanel/.style={font=\sffamily\bfseries\footnotesize,text=uInk,anchor=west,inner sep=0pt},
+ uHeading/.style={font=\sffamily\bfseries\footnotesize,text=uInk,inner sep=0pt},
+ uEmpty/.style={uBox,align=center,draw=uMuted,fill=white,inner sep=6pt}
+}
+\pgfplotsset{uAxis/.style={
+ scale only axis,ymin=0,ymax=1,ytick={0,.25,.5,.75,1},
+ axis line style={uMuted},axis lines=left,major grid style={gray!20},
+ ymajorgrids=true,tick align=outside,tick label style={font=\sffamily\footnotesize},
+ label style={font=\sffamily\footnotesize},legend style={font=\sffamily\footnotesize,draw=none},
+ clip=false
+}}
+% Charts switch to an explicit evidence state when the evaluator has no complete estimates.
+\newcommand{\uPlotPlaceholder}{Placeholder / expected trend only; replace with actual experimental results before submission.}
+\newcommand{\uChartPending}[2]{%
+ \begin{tikzpicture}[x=1cm,y=1cm]
+ \path[use as bounding box] (0,0) rectangle (#1,2.8);
+ \draw[uMuted,line width=.5pt] (.12,.15) rectangle (#1-.12,2.65);
+ \node[font=\sffamily\bfseries\footnotesize,text=uInk,align=center] at (#1/2,2.1) {#2};
+ \node[font=\sffamily\footnotesize,text=uMuted,align=center,text width=\dimexpr #1cm-1cm\relax] at (#1/2,1.1) {\uPlotPlaceholder};
+ \end{tikzpicture}}

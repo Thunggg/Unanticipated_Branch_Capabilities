@@ -1,0 +1,29 @@
+\section{Measuring the Gap}\label{sec:gap}
+\textbf{RQ1. How often do real tasks hit unforeseen branches?}
+A branch can only be unforeseen relative to a particular plan at a particular time. The same dialog is routine for a plan with an explicit verification edge and surprising for a plan that only anticipates a receipt. Counting categories of unusual screens in an existing dataset would conflate plan coverage with screen vocabulary. Our measurement therefore pairs each trajectory with the plan committed before its first observation.
+
+\paragraph{Sampling frame.}
+Draw clean tasks from the declared releases of STEER-Bench, WebArena and the eligible OSWorld subset. Archive the full candidate manifest, filter decisions, snapshot and randomization order before evaluation. The independent unit is a task within a benchmark. Variants that change only a slot value or random initial state share a parent identifier for a template-cluster sensitivity analysis. Keep deliberately introduced disruptions in the standard and adaptive cohorts. Including them in the clean frame would measure the evaluator's chosen intervention rate.
+
+The measurement controller follows a fixed reference execution policy and shadows the frozen predicates. It records the active node, typed observation, guard outcomes and availability of an effect oracle at each decision. When it cannot proceed, it logs the last observable opportunity and why the run ended. This process estimates incidence over the observation window of the reference policy. An agent that fails before reaching a later branch can shorten that window. We retain truncated runs and report the proportion truncated by cause. Any inferred frequency for completed human workflows would require a different sampling frame.
+
+\paragraph{Adjudication.}
+Two reviewers, blind to the recovery system's response, independently compare the committed plan and recorded observation for each candidate miss and a prespecified sample of apparently matched observations. They distinguish an absent edge, failed perception, an unavailable witness, and two simultaneously true predicates. A third reviewer resolves disagreements using the saved snapshot. An unreadable snapshot makes the opportunity unassessable. Report the sampling fractions, agreement before resolution, and the unresolved count. Estimate false alerts as falsely flagged assessable negatives divided by all assessable negatives, using inverse selection probabilities if negatives are subsampled. Estimate misses on adjudicated positives separately. Store the reason that any flagged event left the gold-standard miss count. Independent labels and representative negative sampling are prerequisites for a detector claim.
+
+\paragraph{Estimand.}
+For trajectory $i$, let $H_i$ indicate at least one adjudicated event satisfying Eq.~\eqref{eq:miss}. For the registered task $j$, average $H_i$ over its balanced model and seed replicates, then average those values over tasks. A task that encounters three missing edges still contributes at most one to the trajectory numerator. A secondary event rate divides the number of adjudicated misses by the number of assessable decision points. That diagnostic weights long trajectories more heavily and must be reported separately. Table~\ref{tab:coverage} and Figure~\ref{fig:gap} give the result interfaces. The locked benchmarks approximate practical computer use. They do not estimate exposure among deployed agents or users without evidence of comparable task mix.
+
+\input{figures/fig_gap_evidence}
+% Data: code/results/rq1_rows.tex, generated from the adjudicated coverage cohort.
+\begin{table}[t]
+\centering
+\caption{\textbf{Prevalence of at least one unanticipated branch in the clean cohort.} The denominator is the set of eligible tasks with complete registered observations.}
+\label{tab:coverage}
+\begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lrrr@{}}
+\toprule Benchmark & Tasks & Hit rate (\%) & 95\% interval\\
+\midrule
+\resultrows{rq1}
+\bottomrule
+\end{tabular*}
+\end{table}
+\input{code/results/rq1_answer}
