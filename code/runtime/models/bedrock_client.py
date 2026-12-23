@@ -1,10 +1,13 @@
-"""AWS Bedrock Runtime Converse API client for Claude Sonnet and Amazon Nova Pro."""
+"""AWS Bedrock Runtime Converse API client using Amazon Bedrock API Keys (AWS_BEARER_TOKEN_BEDROCK)."""
 from __future__ import annotations
 
 import json
+import os
+from pathlib import Path
 import random
 import time
 from typing import Any
+import warnings
 
 from runtime.models.base import ModelClient, ModelResponse, extract_json_object
 
@@ -22,32 +25,86 @@ _RETRYABLE_CODES = frozenset({
 })
 
 
+def _load_dotenv_if_present(dotenv_path: Path | None = None) -> None:
+    """Load environment variables from .env via python-dotenv when available."""
+    try:
+        from dotenv import load_dotenv
+        if dotenv_path is not None:
+            load_dotenv(dotenv_path=dotenv_path, override=False)
+        else:
+            load_dotenv(override=False)
+    except ImportError:
+        # Lightweight fallback if python-dotenv is absent in minimal test environments.
+        candidate = dotenv_path or (Path.cwd() / ".env")
+        if candidate.is_file():
+            for raw_line in candidate.read_text(encoding="utf-8").splitlines():
+                line = raw_line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                key = k.strip()
+                val = v.strip().strip('"').strip("'")
+                if key and key not in os.environ:
+                    os.environ[key] = val
+
+
 class BedrockConverseClient(ModelClient):
-    """Production boto3 Bedrock Runtime Converse client using EC2 IAM Role credentials."""
+    """Production boto3 Bedrock Runtime Converse client authenticated via AWS_BEARER_TOKEN_BEDROCK."""
 
     def __init__(
         self,
         model_tag: str,
         model_id: str | None = None,
-        region_name: str = "us-east-1",
+        region_name: str | None = None,
         max_retries: int = 5,
         base_backoff_s: float = 0.75,
         enable_prompt_cache: bool = True,
+        allow_sigv4_fallback: bool | None = None,
+        dotenv_path: Path | None = None,
         boto_client: Any = None,
     ):
         if model_tag not in DEFAULT_BEDROCK_MODELS and model_id is None:
             raise ValueError(f"Unsupported Bedrock model_tag: {model_tag}")
+        _load_dotenv_if_present(dotenv_path)
+
         self.model_tag = model_tag
         self.model_revision = model_id or DEFAULT_BEDROCK_MODELS[model_tag]
-        self.region_name = region_name
+        self.region_name = region_name or os.environ.get("AWS_REGION") or "us-east-1"
         self.max_retries = max_retries
         self.base_backoff_s = base_backoff_s
         self.enable_prompt_cache = enable_prompt_cache and model_tag == "claude"
+        if allow_sigv4_fallback is None:
+            allow_sigv4_fallback = os.environ.get("BEDROCK_ALLOW_SIGV4_FALLBACK", "").strip() in ("1", "true", "True")
+        self.allow_sigv4_fallback = bool(allow_sigv4_fallback)
         self._client = boto_client
+        self._bearer_token = os.environ.get("AWS_BEARER_TOKEN_BEDROCK", "").strip()
+
+        if self._client is None and not self._bearer_token:
+            if self.allow_sigv4_fallback:
+                warnings.warn(
+                    "AWS_BEARER_TOKEN_BEDROCK is missing; falling back to standard AWS SigV4 credential chain.",
+                    RuntimeWarning,
+                    stacklevel=2,
+                )
+            else:
+                warnings.warn(
+                    "AWS_BEARER_TOKEN_BEDROCK is missing. Set AWS_BEARER_TOKEN_BEDROCK=bedrock-api-key-... "
+                    "in your environment or .env file.",
+                    RuntimeWarning,
+                    stacklevel=2,
+                )
 
     def _get_client(self):
         if self._client is None:
+            token = os.environ.get("AWS_BEARER_TOKEN_BEDROCK", "").strip() or self._bearer_token
+            if not token and not self.allow_sigv4_fallback:
+                raise RuntimeError(
+                    "AWS_BEARER_TOKEN_BEDROCK is required for Amazon Bedrock API key authentication. "
+                    "Export AWS_BEARER_TOKEN_BEDROCK=bedrock-api-key-... (or pass allow_sigv4_fallback=True)."
+                )
             import boto3  # Imported lazily so unit tests run without boto3 installed
+
+            # boto3>=1.39.0 reads AWS_BEARER_TOKEN_BEDROCK automatically; do not pass static AWS keys.
             self._client = boto3.client("bedrock-runtime", region_name=self.region_name)
         return self._client
 

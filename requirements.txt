@@ -1,0 +1,6 @@
+boto3>=1.39.0
+python-dotenv>=1.0.0
+pyyaml>=6.0
+playwright>=1.48.0
+mitmproxy>=11.0.0
+pytest>=8.0.0

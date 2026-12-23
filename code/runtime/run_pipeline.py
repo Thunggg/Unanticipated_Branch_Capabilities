@@ -37,9 +37,16 @@ def build_model_client(model: str, aws_config: dict[str, Any] | None = None):
     cfg = aws_config or {}
     if model in ("claude", "nova_pro"):
         bedrock_cfg = cfg.get("bedrock", {})
-        region = bedrock_cfg.get("region", "us-east-1")
+        aws_cfg = cfg.get("aws", {})
+        region = bedrock_cfg.get("region") or aws_cfg.get("region")
         model_ids = bedrock_cfg.get("models", {})
-        return BedrockConverseClient(model_tag=model, model_id=model_ids.get(model), region_name=region)
+        allow_fallback = aws_cfg.get("allow_sigv4_fallback", False)
+        return BedrockConverseClient(
+            model_tag=model,
+            model_id=model_ids.get(model),
+            region_name=region,
+            allow_sigv4_fallback=bool(allow_fallback),
+        )
     if model == "qwen25vl":
         vllm_cfg = cfg.get("vllm", {})
         return VllmQwenClient(

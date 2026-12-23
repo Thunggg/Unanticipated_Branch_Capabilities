@@ -25,7 +25,8 @@ fi
 # shellcheck disable=SC1091
 source "$VENV_DIR/bin/activate"
 pip install --upgrade pip wheel
-pip install boto3 pyyaml playwright mitmproxy pytest vllm qwen-vl-utils
+pip install -r "$REPO_ROOT/requirements.txt"
+pip install "boto3>=1.39.0" python-dotenv vllm qwen-vl-utils
 
 echo "[3/6] Installing Playwright Chromium and mitmproxy root CA..."
 python -m playwright install chromium
@@ -47,16 +48,22 @@ if [[ ! -d "$THIRD_PARTY_DIR/sa-cua/.git" ]]; then
   git clone https://github.com/sa-cua/SA-CUA.git "$THIRD_PARTY_DIR/sa-cua" || true
 fi
 
-echo "[5/6] Verifying AWS IAM role credentials for Bedrock (no static keys)..."
-python - <<'PY'
-import boto3
-sts = boto3.client("sts")
-print("IAM Caller Identity:", sts.get_caller_identity().get("Arn", "unknown"))
-PY
+echo "[5/6] Checking Amazon Bedrock API Key configuration (AWS_BEARER_TOKEN_BEDROCK)..."
+if [[ -z "${AWS_BEARER_TOKEN_BEDROCK:-}" ]]; then
+  echo "WARNING: AWS_BEARER_TOKEN_BEDROCK is not exported in this shell."
+  echo "Export it before running Bedrock models, or place it in $REPO_ROOT/.env:"
+  echo "  export AWS_BEARER_TOKEN_BEDROCK='bedrock-api-key-...'"
+  echo "  export AWS_REGION='${AWS_REGION:-us-east-1}'"
+else
+  echo "AWS_BEARER_TOKEN_BEDROCK detected (region=${AWS_REGION:-us-east-1})."
+fi
+python -c "import boto3; print('boto3 version:', boto3.__version__)"
 
 echo "[6/6] Setup complete. To launch local vLLM for Qwen2.5-VL-7B on A10G (24 GB VRAM), run:"
 cat <<'CMD'
   source .venv/bin/activate
+  export AWS_BEARER_TOKEN_BEDROCK="bedrock-api-key-REPLACE_ME"
+  export AWS_REGION="us-east-1"
   python -m vllm.entrypoints.openai.api_server \
     --model Qwen/Qwen2.5-VL-7B-Instruct \
     --host 127.0.0.1 \

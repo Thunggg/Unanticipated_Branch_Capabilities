@@ -1,0 +1,17 @@
+# Environment secrets
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Python / venv / caches
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# External clones & scratch workspaces
+third_party/
+code/.study-test-*/
+code/.runtime-e2e-*/
+pilot_ws/

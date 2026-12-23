@@ -1,9 +1,11 @@
 # AWS Bedrock & Local vLLM Runtime Configuration for MINT-CUA Evaluation
-# Authentication uses the EC2 Instance IAM Role (no static AWS keys).
+# Authentication uses Amazon Bedrock API Keys via AWS_BEARER_TOKEN_BEDROCK (never commit keys).
 
 aws:
   region: us-east-1
-  auth_mode: ec2_iam_role
+  auth_mode: bearer_token
+  bearer_token_env: AWS_BEARER_TOKEN_BEDROCK
+  allow_sigv4_fallback: false
 
 bedrock:
   region: us-east-1
