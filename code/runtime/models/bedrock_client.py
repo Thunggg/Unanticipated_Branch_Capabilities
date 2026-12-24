@@ -10,6 +10,7 @@ from typing import Any
 import warnings
 
 from runtime.models.base import ModelClient, ModelResponse, extract_json_object
+from runtime.models.cache_prefix import CACHE_SPLIT_MARKER
 
 DEFAULT_BEDROCK_MODELS = {
     "claude": "us.anthropic.claude-sonnet-4-6",
@@ -150,9 +151,17 @@ class BedrockConverseClient(ModelClient):
             "inferenceConfig": {"temperature": 0.0, "maxTokens": max_tokens},
         }
         if system_prompt:
-            sys_blocks: list[dict[str, Any]] = [{"text": system_prompt}]
-            if self.enable_prompt_cache:
-                sys_blocks.append({"cachePoint": {"type": "default"}})
+            if CACHE_SPLIT_MARKER in system_prompt:
+                prefix_part, role_part = system_prompt.split(CACHE_SPLIT_MARKER, 1)
+                sys_blocks: list[dict[str, Any]] = [{"text": prefix_part}]
+                if self.enable_prompt_cache:
+                    sys_blocks.append({"cachePoint": {"type": "default"}})
+                if role_part.strip():
+                    sys_blocks.append({"text": role_part.strip()})
+            else:
+                sys_blocks = [{"text": system_prompt}]
+                if self.enable_prompt_cache:
+                    sys_blocks.append({"cachePoint": {"type": "default"}})
             kwargs["system"] = sys_blocks
 
         if json_schema is not None:

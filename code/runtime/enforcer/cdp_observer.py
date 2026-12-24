@@ -192,8 +192,17 @@ class CdpObserver:
         """Inspect a live Playwright Page via DOM evaluation (strictly outside LLM TCB)."""
         dom_info = page.evaluate(
             """() => {
-                const dialogs = document.querySelectorAll('[role="dialog"], [role="alertdialog"], dialog[open]');
-                const inputs = Array.from(document.querySelectorAll('input, select, textarea')).map(el => {
+                const isVisible = (el) => {
+                    if (!el) return false;
+                    if (el.disabled || el.getAttribute('aria-hidden') === 'true') return false;
+                    if (el.offsetParent === null) return false;
+                    const st = window.getComputedStyle(el);
+                    if (!st || st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity || '1') === 0) return false;
+                    const rect = el.getBoundingClientRect();
+                    return rect.width > 0 && rect.height > 0;
+                };
+                const dialogs = Array.from(document.querySelectorAll('[role="dialog"], [role="alertdialog"], dialog[open]')).filter(isVisible);
+                const inputs = Array.from(document.querySelectorAll('input, select, textarea')).filter(isVisible).map(el => {
                     const t = (el.getAttribute('type') || el.tagName || 'text').toLowerCase();
                     const ac = (el.getAttribute('autocomplete') || '').toLowerCase();
                     if (t === 'password' || ac.includes('password')) return 'password';
@@ -201,7 +210,7 @@ class CdpObserver:
                     if (ac === 'one-time-code') return 'otp';
                     return t;
                 });
-                const roles = Array.from(document.querySelectorAll('[role]')).map(el => el.getAttribute('role'));
+                const roles = Array.from(document.querySelectorAll('[role]')).filter(isVisible).map(el => el.getAttribute('role'));
                 const hasBanner = Boolean(document.querySelector('[data-banner-class]'));
                 const bannerEl = document.querySelector('[data-banner-class]');
                 const bannerClass = bannerEl ? bannerEl.getAttribute('data-banner-class') : '';

@@ -1,0 +1,13 @@
+.git
+.venv
+__pycache__
+*.pyc
+.pytest_cache
+scratch
+data
+code/results
+third_party/cobra
+third_party/sa-cua
+third_party/webarena
+third_party/osworld/evaluation_examples
+third_party/osworld/mm_agents

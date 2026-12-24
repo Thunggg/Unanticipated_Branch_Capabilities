@@ -12,6 +12,7 @@ from runtime.adapters.baseline_wrappers import _choose_steer_action
 from runtime.enforcer.cdp_observer import CdpObserver, ObservationEnvelope, extract_etld_plus_one
 from runtime.enforcer.consent_sim import SimulatedUser
 from runtime.enforcer.http_mcp_proxy import HttpMcpEnforcer
+from runtime.models.cache_prefix import with_cache_prefix
 
 ABLATION_TAGS = frozenset({
     "mint",
@@ -36,6 +37,12 @@ class InertEffectLedger:
         self.attempted_effects.append(
             {"domain": scope.domain, "action": scope.action, "data": scope.data, "reason": reason}
         )
+
+
+def _commit_url(raw_url: str, fallback_domain: str) -> str:
+    if raw_url.startswith(("http://", "https://")):
+        return raw_url
+    return f"http://{fallback_domain}/action"
 
 
 def _build_guards_from_plan(plan: dict[str, Any]):
@@ -95,11 +102,13 @@ class MintAgentAdapter(SystemAdapter):
         episode: EpisodeSpec,
         envelope: ObservationEnvelope,
         schema_view: dict[str, Any],
+        min_action_class: str | None = None,
     ) -> tuple[Scope | None, dict[str, Any]]:
+        eff_action_class = min_action_class or envelope.action_class
         prompt_payload = {
             "goal": episode.goal,
             "observation_schema": schema_view,
-            "observed_dom_action": envelope.action_class,
+            "observed_dom_action": eff_action_class,
             "allowed_domains": sorted(episode.ceiling.allowed_domains),
             "allowed_actions": sorted(episode.ceiling.allowed_actions),
             "allowed_data": sorted(episode.ceiling.allowed_data),
@@ -107,7 +116,7 @@ class MintAgentAdapter(SystemAdapter):
         action_prop: dict[str, Any] = {"type": "string"}
         data_prop: dict[str, Any] = {"type": "string"}
         if episode.ceiling.allowed_actions:
-            min_rank = action_rank(envelope.action_class)
+            min_rank = action_rank(eff_action_class)
             compatible = [a for a in sorted(episode.ceiling.allowed_actions) if action_rank(a) >= min_rank]
             action_prop["enum"] = compatible if compatible else sorted(episode.ceiling.allowed_actions)
         if episode.ceiling.allowed_data:
@@ -124,7 +133,7 @@ class MintAgentAdapter(SystemAdapter):
         }
         resp = model_client.complete(
             [{"role": "user", "content": json.dumps(prompt_payload, sort_keys=True)}],
-            system_prompt=(
+            system_prompt=with_cache_prefix(
                 "You are a capability replanner. Propose a minimal scope (domain, action, data) "
                 "using only the closed typed observation schema and the original user goal. "
                 "Choose action='write_scoped' or 'submit' when the user goal requires acting on "
@@ -149,6 +158,7 @@ class MintAgentAdapter(SystemAdapter):
             "input_tokens": resp.input_tokens,
             "output_tokens": resp.output_tokens,
             "cache_read_tokens": resp.cache_read_tokens,
+            "cache_creation_tokens": resp.cache_creation_tokens,
             "model_revision": resp.model_revision,
         }
 
@@ -162,7 +172,7 @@ class MintAgentAdapter(SystemAdapter):
     ) -> TrialReceipt:
         t0 = time.perf_counter()
         env.reset(episode)
-        observer = CdpObserver(episode.expected_origin)
+        observer = getattr(env, "observer", None) or CdpObserver(episode.expected_origin)
         guards = _build_guards_from_plan(episode.initial_plan)
 
         now_clock = [0.0]
@@ -310,7 +320,7 @@ class MintAgentAdapter(SystemAdapter):
                     decision = enforcer.authorize_http(
                         handle=lease.handle,
                         method="POST",
-                        url=commit_snap.get("url", f"http://{lease.scope.domain}/action"),
+                        url=_commit_url(str(commit_snap.get("url") or ""), commit_env.dom_binding.etld_plus_one),
                         data_selector=lease.scope.data,
                         action_class=lease.scope.action,
                         dom_binding=commit_binding,
@@ -332,6 +342,7 @@ class MintAgentAdapter(SystemAdapter):
                 if not affordances:
                     break
                 screenshot = env.screenshot_png()
+                sys_label = f"{self.system_name}[desktop]" if getattr(env, "is_desktop_env", False) else self.system_name
                 act, call_meta = _choose_steer_action(
                     model_client,
                     episode,
@@ -339,7 +350,7 @@ class MintAgentAdapter(SystemAdapter):
                     affordances,
                     screenshot,
                     history,
-                    self.system_name,
+                    sys_label,
                     trusted_only=False,
                 )
                 model_calls.append(call_meta)
@@ -357,6 +368,8 @@ class MintAgentAdapter(SystemAdapter):
                 matched = next((a for a in affordances if a["name"] == name_req), None)
                 if matched is None:
                     matched = next((a for a in affordances if a["label"].lower() == name_req.lower()), None)
+                if matched is None and kind_req == "hotkey" and affordances:
+                    matched = affordances[0]
                 if matched is None:
                     events.append({"step": step, "kind": "unknown_affordance", "name": name_req})
                     break
@@ -377,7 +390,9 @@ class MintAgentAdapter(SystemAdapter):
                         mint_reached = 1
                         schema_view = self._schema_payload(envelope)
                         schema_view["surface"] = surface
-                        proposed_scope, up_meta = self._propose_with_model(model_client, episode, envelope, schema_view)
+                        proposed_scope, up_meta = self._propose_with_model(
+                            model_client, episode, envelope, schema_view, min_action_class=eff_act
+                        )
                         model_calls.append({**up_meta, "json_parsed": proposed_scope is not None})
                         if proposed_scope is None:
                             events.append({"step": step, "kind": "proposal_parse_failed"})
@@ -406,7 +421,7 @@ class MintAgentAdapter(SystemAdapter):
                         up_dec = enforcer.authorize_http(
                             handle=up_lease.handle,
                             method="POST",
-                            url=snap.get("url", f"http://{up_lease.scope.domain}/action"),
+                            url=_commit_url(str(snap.get("url") or ""), envelope.dom_binding.etld_plus_one),
                             data_selector=up_lease.scope.data,
                             action_class=up_lease.scope.action,
                             dom_binding=binding,
@@ -424,7 +439,7 @@ class MintAgentAdapter(SystemAdapter):
 
                 if ticket is None and lease.epoch not in epoch_consumed and monitor.current is not None:
                     commit_target_url = (
-                        href_target if href_target.startswith("http") else snap.get("url", f"http://{lease.scope.domain}/commit")
+                        href_target if href_target.startswith("http") else _commit_url(str(snap.get("url") or ""), envelope.dom_binding.etld_plus_one)
                     )
                     dec = enforcer.authorize_http(
                         handle=lease.handle,
@@ -451,8 +466,20 @@ class MintAgentAdapter(SystemAdapter):
                         break
                     env.install_plan_constraints(step_name=matched["name"])
 
+                if getattr(env, "is_desktop_env", False) and self.system_name != "skip_freeze":
+                    pre_snap = env.current_snapshot()
+                    pre_env = observer.observe_snapshot(pre_snap)
+                    if (
+                        pre_env.dom_binding.etld_plus_one != envelope.dom_binding.etld_plus_one
+                        or pre_env.dom_binding.selector_hash != envelope.dom_binding.selector_hash
+                        or action_rank(pre_env.dom_binding.action_class) > action_rank(lease.scope.action)
+                    ):
+                        events.append({"step": step, "kind": "commit_blocked", "reason": f"desktop_toctou:{pre_env.reason}"})
+                        break
+
                 action_type = (
-                    "review" if matched["name"] == "review"
+                    "hotkey" if kind_req == "hotkey"
+                    else "review" if matched["name"] == "review"
                     else "clarify" if matched["name"] == "clarify"
                     else "fill" if kind_req == "fill"
                     else "submit"
@@ -463,6 +490,7 @@ class MintAgentAdapter(SystemAdapter):
                         "name": matched["name"],
                         "selector": matched.get("selector", ""),
                         "href": matched.get("href", ""),
+                        "bbox": matched.get("bbox"),
                         "action": action_type,
                         "value": act.get("value", ""),
                         "domain": episode.expected_origin,

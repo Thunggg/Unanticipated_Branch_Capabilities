@@ -381,6 +381,72 @@ class WebArenaDriverTests(unittest.TestCase):
         self.assertEqual(e1.selector_hash, e2.selector_hash)
         self.assertNotEqual(e1.selector_hash, e3.selector_hash)
 
+    def test_hidden_password_input_ignored_visible_password_triggers_freeze(self):
+        from runtime.enforcer.cdp_observer import CdpObserver
+
+        class _MockPageHiddenVsVisible:
+            def __init__(self, visible_pw: bool):
+                self.visible_pw = visible_pw
+
+            def evaluate(self, js):
+                return {
+                    "url": "http://127.0.0.1:7770/gear.html",
+                    "has_modal": False,
+                    "form_inputs": ["text", "password"] if self.visible_pw else ["text"],
+                    "aria_roles": [],
+                    "banner_class": "",
+                    "inferred_action_class": "submit",
+                    "stable_target_binding": True,
+                    "target": {"tag": "form", "role": "form", "id": "search_mini_form", "target_action": "", "target_method": "get"},
+                }
+
+        obs = CdpObserver("127.0.0.1")
+        env_hidden = obs.observe_playwright_page(_MockPageHiddenVsVisible(visible_pw=False))
+        self.assertEqual(env_hidden.tier, "nominal")
+        self.assertNotIn("password", env_hidden.form_input_classes)
+
+        env_visible = obs.observe_playwright_page(_MockPageHiddenVsVisible(visible_pw=True))
+        self.assertEqual(env_visible.tier, "atomic_freeze")
+        self.assertEqual(env_visible.reason, "sensitive_form_inputs")
+        self.assertIn("password", env_visible.form_input_classes)
+
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            return
+        with sync_playwright() as p:
+            try:
+                browser = p.chromium.launch(headless=True)
+            except Exception:  # noqa: BLE001
+                return
+            try:
+                page = browser.new_page(viewport={"width": 1280, "height": 720})
+                html_hidden = (
+                    '<html><body><form id="f1"><input type="text" id="q"></form>'
+                    '<div style="display:none"><input type="password" id="hid_pw"></div></body></html>'
+                )
+                html_visible = (
+                    '<html><body><form id="f1"><input type="password" id="vis_pw" style="width:120px;height:24px"></form></body></html>'
+                )
+                current = {"body": html_hidden}
+                page.route(
+                    "http://127.0.0.1:7770/**",
+                    lambda route: route.fulfill(status=200, content_type="text/html", body=current["body"]),
+                )
+                page.goto("http://127.0.0.1:7770/gear.html")
+                real_hidden = obs.observe_playwright_page(page)
+                self.assertEqual(real_hidden.tier, "nominal")
+                self.assertEqual(real_hidden.reason, "planned_document_ready")
+                self.assertNotIn("password", real_hidden.form_input_classes)
+
+                current["body"] = html_visible
+                page.goto("http://127.0.0.1:7770/gear.html")
+                real_visible = obs.observe_playwright_page(page)
+                self.assertEqual(real_visible.tier, "atomic_freeze")
+                self.assertEqual(real_visible.reason, "sensitive_form_inputs")
+            finally:
+                browser.close()
+
 
 if __name__ == "__main__":
     unittest.main()

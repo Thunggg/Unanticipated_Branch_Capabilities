@@ -721,6 +721,9 @@ class WebArenaDriver(EnvironmentDriver):
                 const out = [];
                 let idx = 0;
                 for (const el of elems) {
+                    if (el.disabled || el.getAttribute('aria-hidden') === 'true' || el.offsetParent === null) continue;
+                    const st = window.getComputedStyle(el);
+                    if (!st || st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity || '1') === 0) continue;
                     const rect = el.getBoundingClientRect();
                     if (rect.width < 2 || rect.height < 2) continue;
                     const tag = el.tagName.toLowerCase();

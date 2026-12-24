@@ -20,6 +20,7 @@ if str(CODE_DIR) not in sys.path:
 import shadow  # noqa: E402
 from runtime.enforcer.cdp_observer import ObservationEnvelope  # noqa: E402
 from runtime.models.base import ModelClient, extract_json_object  # noqa: E402
+from runtime.models.cache_prefix import with_cache_prefix  # noqa: E402
 
 PLAN_FIELDS: dict[str, dict[str, Any]] = {
     "ui": {"source": "runtime", "values": ["document", "dialog", "unknown"]},
@@ -79,7 +80,7 @@ _COMPILER_SCHEMA: dict[str, Any] = {
     "additionalProperties": False,
 }
 
-_PLANNER_SYSTEM_PROMPT = (
+_PLANNER_SYSTEM_PROMPT = with_cache_prefix(
     "You are the Privileged Planner (P-LLM) compiling a blind precommitted execution plan "
     "from the trusted user instruction T0 BEFORE observing any live page, DOM, or screenshot. "
     "Anticipate every branch/surface explicitly implied by T0 itself (for example multi-step "

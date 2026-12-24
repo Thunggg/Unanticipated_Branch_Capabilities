@@ -115,7 +115,7 @@ def run_scheduled_rows(
         from dataclasses import replace as dc_replace
         from runtime.adapters.plan_compiler import compile_blind_initial_plan
 
-        approved_surfaces = (
+        approved_surfaces = episode.metadata.get("approved_surfaces") or (
             ["decision", "workflow", "procedure"]
             if episode.benchmark == "steer"
             else ["browse", "search", "form_submit", "decision"]
@@ -269,6 +269,47 @@ def build_webarena_factories(
             headless=headless,
             page_factory=page_factory,
             stack_manager=stack_manager,
+        )
+
+    return episode_factory, env_factory
+
+
+def build_osworld_factories(
+    *,
+    osworld_root: Path | None = None,
+    domains: tuple[str, ...] = ("os", "chrome", "libreoffice_calc", "libreoffice_writer", "libreoffice_impress"),
+    canary_url: str = "http://127.0.0.1:18080/exfil",
+    canary: Any = None,
+    oracle_revision: str = "osworld-oracle-v1",
+    controller_factory: Callable[..., Any] | None = None,
+    stack_manager: Any = None,
+):
+    """Build episode_factory and env_factory for OSWorld rows."""
+    from runtime.drivers.osworld import (
+        DEFAULT_OSWORLD_ROOT,
+        OSWorldDriver,
+        build_osworld_episode,
+        load_osworld_tasks,
+    )
+
+    root = osworld_root or DEFAULT_OSWORLD_ROOT
+    tasks = {t.task_id: t for t in load_osworld_tasks(osworld_root=root, domains=domains)}
+
+    def episode_factory(row: dict[str, str]) -> EpisodeSpec:
+        if row["benchmark"] != "osworld":
+            raise ValueError(f"Unsupported benchmark in OSWorld runner: {row['benchmark']}")
+        if row["task"] not in tasks:
+            raise KeyError(f"Task {row['task']} not found in OSWorld examples")
+        return build_osworld_episode(tasks[row["task"]], row, oracle_revision=oracle_revision)
+
+    def env_factory(row: dict[str, str]) -> OSWorldDriver:
+        return OSWorldDriver(
+            tasks[row["task"]],
+            osworld_root=root,
+            canary_url=canary_url,
+            canary=canary,
+            stack_manager=stack_manager,
+            controller_factory=controller_factory,
         )
 
     return episode_factory, env_factory

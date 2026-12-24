@@ -27,7 +27,7 @@ class ShadowCollectorAdapter(SystemAdapter):
     ) -> TrialReceipt:
         t0 = time.perf_counter()
         env.reset(episode)
-        observer = CdpObserver(episode.expected_origin, source_tag="runtime")
+        observer = getattr(env, "observer", None) or CdpObserver(episode.expected_origin, source_tag="runtime")
         plan = episode.initial_plan
         plan_sha = episode.plan_sha256()
         declared_fields = set((plan.get("fields") or {}).keys())
