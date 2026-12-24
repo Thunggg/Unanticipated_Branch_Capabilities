@@ -7,16 +7,22 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VENV_DIR="${VENV_DIR:-$REPO_ROOT/.venv}"
 THIRD_PARTY_DIR="$REPO_ROOT/third_party"
 
-echo "[1/6] Installing OS packages (Docker, Python, build tools, certs)..."
-sudo apt-get update -y
-sudo apt-get install -y \
-  python3 python3-venv python3-pip git curl jq ca-certificates gnupg \
-  docker.io docker-compose-v2 libnss3 libatk1.0-0 libatk-bridge2.0-0 \
-  libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 \
-  libxrandr2 libgbm1 libasound2t64 || true
+echo "[1/6] Checking OS packages (Docker, Python, build tools, certs)..."
+if [[ "${SKIP_SYSTEM_SERVICES:-0}" != "1" ]]; then
+  sudo DEBIAN_FRONTEND=noninteractive apt-get update -y
+  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
+    python3 python3-dev python3.12-dev build-essential python3-venv python3-pip git curl jq ca-certificates gnupg \
+    docker.io docker-compose-v2 libnss3 libatk1.0-0 libatk-bridge2.0-0 \
+    libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 \
+    libxrandr2 libgbm1 libasound2t64 || true
 
-sudo systemctl enable --now docker || true
-sudo usermod -aG docker "$USER" || true
+  if ! systemctl is-active --quiet docker; then
+    sudo systemctl enable --now docker || true
+  fi
+  sudo usermod -aG docker "$USER" || true
+else
+  echo "SKIP_SYSTEM_SERVICES=1: skipping apt/systemctl service changes."
+fi
 
 echo "[2/6] Creating Python virtual environment at $VENV_DIR..."
 if [[ ! -d "$VENV_DIR" ]]; then

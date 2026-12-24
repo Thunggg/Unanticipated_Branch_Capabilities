@@ -39,6 +39,7 @@ def build_client(args: argparse.Namespace):
             raise SystemExit(f"--provider bedrock supports --model claude|nova_pro (got {args.model})")
         return BedrockConverseClient(
             model_tag=args.model,
+            model_id=args.model_id,
             region_name=args.region,
             allow_sigv4_fallback=args.allow_sigv4_fallback,
         )
@@ -81,6 +82,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--provider", required=True, choices=["bedrock", "vllm"])
     parser.add_argument("--model", required=True, choices=["claude", "nova_pro", "qwen25vl"])
+    parser.add_argument("--model-id", default=None, help="Optional Bedrock inference profile or model ID override")
     parser.add_argument("--region", default=None, help="AWS region override (default: AWS_REGION or us-east-1)")
     parser.add_argument("--vllm-url", default="http://127.0.0.1:8000/v1")
     parser.add_argument("--allow-sigv4-fallback", action="store_true")

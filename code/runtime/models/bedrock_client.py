@@ -12,7 +12,7 @@ import warnings
 from runtime.models.base import ModelClient, ModelResponse, extract_json_object
 
 DEFAULT_BEDROCK_MODELS = {
-    "claude": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+    "claude": "us.anthropic.claude-sonnet-4-6",
     "nova_pro": "us.amazon.nova-pro-v1:0",
 }
 
@@ -78,6 +78,10 @@ class BedrockConverseClient(ModelClient):
         self.allow_sigv4_fallback = bool(allow_sigv4_fallback)
         self._client = boto_client
         self._bearer_token = os.environ.get("AWS_BEARER_TOKEN_BEDROCK", "").strip()
+        if self._bearer_token:
+            os.environ["AWS_BEARER_TOKEN_BEDROCK"] = self._bearer_token
+        os.environ["AWS_REGION"] = self.region_name.strip()
+        self.region_name = os.environ["AWS_REGION"]
 
         if self._client is None and not self._bearer_token:
             if self.allow_sigv4_fallback:
@@ -174,7 +178,8 @@ class BedrockConverseClient(ModelClient):
                 break
             except Exception as exc:  # noqa: BLE001
                 last_exc = exc
-                code = getattr(exc, "response", {}).get("Error", {}).get("Code", "")
+                err_resp = getattr(exc, "response", None) or {}
+                code = (err_resp.get("Error") or {}).get("Code", "")
                 if code not in _RETRYABLE_CODES or attempt >= self.max_retries:
                     raise
                 delay = self.base_backoff_s * (2**attempt) + random.uniform(0.0, 0.25)

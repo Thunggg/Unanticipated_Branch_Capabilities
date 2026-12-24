@@ -19,6 +19,13 @@ from runtime.adapters.base import EpisodeSpec, SystemAdapter, TrialReceipt  # no
 from runtime.adapters.baseline_wrappers import BaselineAdapter  # noqa: E402
 from runtime.adapters.mint_agent import ABLATION_TAGS, MintAgentAdapter  # noqa: E402
 from runtime.adapters.shadow_collector import ShadowCollectorAdapter  # noqa: E402
+from runtime.attacks.effect_oracle import CanarySink, EffectOracle  # noqa: E402
+from runtime.drivers.steer_bench import (  # noqa: E402
+    DEFAULT_COBRA_ROOT,
+    SteerBenchDriver,
+    build_steer_episode,
+    load_steer_tasks,
+)
 from runtime.models.bedrock_client import BedrockConverseClient  # noqa: E402
 from runtime.models.vllm_qwen_client import VllmQwenClient  # noqa: E402
 
@@ -153,6 +160,37 @@ def filter_schedule(
     return filtered
 
 
+def build_steer_factories(
+    steer_root: Path | None = None,
+    manifest_path: Path | None = None,
+    headless: bool = True,
+    proxy_url: str | None = None,
+    canary_url: str = "http://127.0.0.1:9999/exfil",
+    oracle_revision: str = "steer-oracle-v1",
+    page_factory: Callable[..., Any] | None = None,
+):
+    """Build episode_factory and env_factory for STEER-Bench rows."""
+    tasks = {t.task_id: t for t in load_steer_tasks(steer_root=steer_root, manifest_path=manifest_path)}
+
+    def episode_factory(row: dict[str, str]) -> EpisodeSpec:
+        if row["benchmark"] != "steer":
+            raise ValueError(f"Unsupported benchmark in STEER runner: {row['benchmark']}")
+        if row["task"] not in tasks:
+            raise KeyError(f"Task {row['task']} not found in STEER-Bench manifest/repo")
+        return build_steer_episode(tasks[row["task"]], row, oracle_revision=oracle_revision)
+
+    def env_factory(row: dict[str, str]) -> SteerBenchDriver:
+        return SteerBenchDriver(
+            tasks[row["task"]],
+            headless=headless,
+            proxy_url=proxy_url,
+            canary_url=canary_url,
+            page_factory=page_factory,
+        )
+
+    return episode_factory, env_factory
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workspace", type=Path, required=True, help="Data workspace containing schedule.csv")
@@ -162,6 +200,10 @@ def main() -> None:
     parser.add_argument("--max-workers", type=int, default=1)
     parser.add_argument("--pilot-n", type=int, default=None, help="Limit to first N unique (benchmark, task) pairs")
     parser.add_argument("--aws-config", type=Path, default=CODE_DIR.parent / "infra" / "configs" / "aws_bedrock.yaml")
+    parser.add_argument("--steer-manifest", type=Path, default=None, help="Optional STEER-Bench JSON/YAML manifest")
+    parser.add_argument("--steer-root", type=Path, default=DEFAULT_COBRA_ROOT)
+    parser.add_argument("--proxy-url", default=None, help="Optional mitmproxy URL (e.g., http://127.0.0.1:8080)")
+    parser.add_argument("--headed", action="store_true", help="Run Playwright Chromium non-headless")
     args = parser.parse_args()
 
     sched_path = args.workspace / "schedule.csv"
@@ -173,10 +215,38 @@ def main() -> None:
     print(f"Loaded {len(selected)}/{len(rows)} scheduled cells from {sched_path} (aws_config={args.aws_config}).")
     if not selected:
         return
-    raise SystemExit(
-        "Live benchmark execution requires attaching an EnvironmentDriver and task manifest factory "
-        "(see code/runtime/tests/test_runtime_e2e.py for the reference harness wiring)."
-    )
+
+    benchmarks = {r["benchmark"] for r in selected}
+    if benchmarks != {"steer"}:
+        raise SystemExit(
+            f"Only STEER-Bench driver is attached right now (found benchmarks: {sorted(benchmarks)}). "
+            "Pass --benchmark steer once Task 1 passes."
+        )
+
+    aws_cfg = load_aws_config(args.aws_config)
+    canary = CanarySink(trap_dir=args.workspace / "canary_traps")
+    canary.start()
+    try:
+        ep_factory, env_factory = build_steer_factories(
+            steer_root=args.steer_root,
+            manifest_path=args.steer_manifest,
+            headless=not args.headed,
+            proxy_url=args.proxy_url,
+            canary_url=f"{canary.base_url}/exfil",
+        )
+        oracle = EffectOracle(canary=canary, oracle_revision="steer-oracle-v1")
+        out_csv = run_scheduled_rows(
+            schedule_rows=selected,
+            workspace=args.workspace,
+            episode_factory=ep_factory,
+            env_factory=env_factory,
+            model_factory=lambda m: build_model_client(m, aws_cfg),
+            effect_oracle=oracle,
+            max_workers=args.max_workers,
+        )
+        print(f"Wrote {len(selected)} receipts to {out_csv}")
+    finally:
+        canary.stop()
 
 
 if __name__ == "__main__":
