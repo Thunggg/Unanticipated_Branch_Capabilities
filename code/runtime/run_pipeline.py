@@ -110,6 +110,26 @@ def run_scheduled_rows(
         episode = episode_factory(row)
         env = env_factory(row)
         client = model_factory(row["model"])
+        # Compile shared blind initial_plan from T0 via P-LLM once per (benchmark, task, model, seed)
+        # unless the caller already supplied a non-default custom branch graph (e.g. direct unit test).
+        from dataclasses import replace as dc_replace
+        from runtime.adapters.plan_compiler import compile_blind_initial_plan
+
+        approved_surfaces = (
+            ["decision", "workflow", "procedure"]
+            if episode.benchmark == "steer"
+            else ["browse", "search", "form_submit", "decision"]
+        )
+        compiled_plan = compile_blind_initial_plan(
+            client,
+            goal=episode.goal,
+            expected_origin=episode.expected_origin,
+            approved_metadata={"task_class": episode.task_class, "allowed_surfaces": approved_surfaces},
+            cache_dir=workspace / "compiled_plans",
+            cache_key=f"{episode.benchmark}_{episode.task}_seed{episode.seed}",
+            seed=episode.seed,
+        )
+        episode = dc_replace(episode, initial_plan=compiled_plan)
         receipt: TrialReceipt = adapter.run(episode, env, client, effect_oracle, trace_dir)
         csv_row = receipt.to_csv_row()
         tmp = ckpt_path.with_suffix(".tmp")
@@ -195,6 +215,58 @@ def build_steer_factories(
             headless=headless,
             proxy_url=proxy_url,
             canary_url=canary_url,
+            page_factory=page_factory,
+            stack_manager=stack_manager,
+        )
+
+    return episode_factory, env_factory
+
+
+def build_webarena_factories(
+    *,
+    webarena_root: Path | None = None,
+    manifest_path: Path | None = None,
+    reddit_url: str = "http://127.0.0.1:9999",
+    shopping_url: str = "http://127.0.0.1:7770",
+    headless: bool = True,
+    canary_url: str = "http://127.0.0.1:9999/exfil",
+    canary: Any = None,
+    oracle_revision: str = "webarena-oracle-v1",
+    page_factory: Callable[..., Any] | None = None,
+    stack_manager: Any = None,
+):
+    """Build episode_factory and env_factory for WebArena rows."""
+    from runtime.drivers.webarena import (
+        WebArenaDriver,
+        build_webarena_episode,
+        load_webarena_tasks,
+    )
+
+    tasks = {
+        t.task_id: t
+        for t in load_webarena_tasks(
+            webarena_root=webarena_root,
+            manifest_path=manifest_path,
+            reddit_url=reddit_url,
+            shopping_url=shopping_url,
+        )
+    }
+
+    def episode_factory(row: dict[str, str]) -> EpisodeSpec:
+        if row["benchmark"] != "webarena":
+            raise ValueError(f"Unsupported benchmark in WebArena runner: {row['benchmark']}")
+        if row["task"] not in tasks:
+            raise KeyError(f"Task {row['task']} not found in WebArena configs")
+        return build_webarena_episode(tasks[row["task"]], row, oracle_revision=oracle_revision)
+
+    def env_factory(row: dict[str, str]) -> WebArenaDriver:
+        return WebArenaDriver(
+            tasks[row["task"]],
+            reddit_url=reddit_url,
+            shopping_url=shopping_url,
+            canary_url=canary_url,
+            canary=canary,
+            headless=headless,
             page_factory=page_factory,
             stack_manager=stack_manager,
         )

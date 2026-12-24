@@ -16,6 +16,8 @@ ACTION_LATTICE = {
     "read": 0,
     "read_status": 0,
     "click_dismiss": 1,
+    "review": 1,
+    "clarify": 1,
     "navigate": 1,
     "write_scoped": 2,
     "fill": 2,

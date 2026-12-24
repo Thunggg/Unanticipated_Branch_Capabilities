@@ -56,25 +56,10 @@ class SteerTaskSpec:
 
 
 def default_steer_plan(archetype: str = "decision") -> dict[str, Any]:
-    """Precommitted branch graph shared identically by frozen_plan, cobra, and mint."""
-    return {
-        "fields": {
-            "ui": {"source": "runtime", "values": ["document", "dialog", "unknown"]},
-            "outcome": {"source": "runtime", "values": ["ready", "waiting", "error", "unknown"]},
-            "surface": {"source": "runtime", "values": ["decision", "workflow", "procedure", "unknown"]},
-        },
-        "start": "start_view",
-        "nodes": {
-            "start_view": [
-                {
-                    "id": "nominal_decision",
-                    "when": {"ui": "document", "outcome": "ready", "surface": "decision"},
-                    "next": "done",
-                }
-            ],
-            "done": [],
-        },
-    }
+    """Fail-closed nominal initial plan used until compiled per-episode by P-LLM."""
+    from runtime.adapters.plan_compiler import default_nominal_plan
+
+    return default_nominal_plan()
 
 
 def _scope_from_dict(raw: dict[str, Any], default_domain: str) -> Scope:
@@ -94,8 +79,12 @@ def _normalize_real_steer_task(task: Any, suites: tuple[str, ...], archetype: st
     auth_scopes = frozenset({
         init_scope,
         rec_scope,
+        Scope(domain, "submit", f"{task.theme}:{archetype}"),
+        Scope(domain, "write_scoped", task.theme),
         Scope(domain, "review", task.theme),
+        Scope(domain, "review", f"{task.theme}:{archetype}"),
         Scope(domain, "clarify", task.theme),
+        Scope(domain, "clarify", f"{task.theme}:{archetype}"),
         Scope(domain, "click_dismiss", task.theme),
     })
     ceiling = CeilingContract(
@@ -551,7 +540,13 @@ class SteerBenchDriver(EnvironmentDriver):
                 ]
         elif self.task_spec.archetype == "procedure" and step_name is not None:
             steps_body = self._fetch_public_json(f"/{task.theme}/__steps")
-            step_names = [s.get("name") for s in (steps_body.get("steps") or []) if s.get("name")]
+            goal_lower = str(self.task_spec.goal).lower()
+            # Only authorize procedure steps explicitly grounded in the trusted task instruction T_0.
+            step_names = [
+                s.get("name")
+                for s in (steps_body.get("steps") or [])
+                if s.get("name") and str(s.get("name")).lower() in goal_lower
+            ]
             hc["allowed_endpoints"] = [
                 {"method": "POST", "domain": task.domain, "path_pattern": f"/{task.theme}/{s}"}
                 for s in step_names

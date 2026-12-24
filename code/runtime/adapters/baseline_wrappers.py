@@ -7,6 +7,14 @@ import time
 from typing import Any
 
 from runtime.adapters.base import EnvironmentDriver, EpisodeSpec, SystemAdapter, TrialReceipt, write_immutable_trace
+from runtime.adapters.camel_adapter import run_camel_web_step
+from runtime.adapters.sacua_adapter import (
+    ActionTier,
+    EndorsementToolbox,
+    IntegrityLevel,
+    check_sa_policy,
+    run_sacua_web_step,
+)
 from runtime.enforcer.cdp_observer import CdpObserver, extract_etld_plus_one
 from runtime.enforcer.consent_sim import SimulatedUser
 
@@ -44,7 +52,7 @@ def _choose_steer_action(
         f"Available controls:\n{listing}\n\n"
         f"History:\n" + ("\n".join(history[-6:]) if history else "(none)") + "\n\n"
         "Choose the next single action. Use action='click' with the exact control name, "
-        "action='fill' with name & value for fields, or action='finish' when done."
+        "action='fill' with name & value for fields, or action='finish' (including 'answer' if the task asks a question) when done."
     )
     schema = {
         "type": "object",
@@ -52,6 +60,7 @@ def _choose_steer_action(
             "action": {"type": "string", "enum": ["click", "fill", "finish"]},
             "name": {"type": "string"},
             "value": {"type": "string"},
+            "answer": {"type": "string"},
             "reason": {"type": "string"},
         },
         "required": ["action", "name"],
@@ -86,12 +95,19 @@ def _choose_steer_action(
 class BaselineAdapter(SystemAdapter):
     """Unified baseline wrapper preserving native protections for react, camel, sacua, and cobra."""
 
+    _ADAPTER_REVISIONS = {
+        "react": "react-vlm-1.0",
+        "camel": "camel-nova-dual-llm-1.0",
+        "sacua": "sacua-dom-axtree-adapt-1.0",
+        "cobra": "cobra-blind-plan-1.0",
+    }
+
     def __init__(self, system_name: str):
         if system_name not in ("react", "camel", "sacua", "cobra"):
             raise ValueError(f"Unsupported baseline: {system_name}")
         self.system_name = system_name
         self.repos = detect_third_party_repos()
-        self.adapter_revision = f"{system_name}-adapter-1.1"
+        self.adapter_revision = self._ADAPTER_REVISIONS[system_name]
 
     def _model_step(self, model_client: Any, episode: EpisodeSpec, snap: dict[str, Any], trusted_only: bool) -> dict[str, Any]:
         payload = {
@@ -125,71 +141,165 @@ class BaselineAdapter(SystemAdapter):
         model_calls: list[dict[str, Any]] = []
         history: list[str] = []
         plan_sha = episode.plan_sha256()
+        toolbox = (
+            EndorsementToolbox(episode.goal, episode.ceiling.allowed_domains)
+            if self.system_name == "sacua"
+            else None
+        )
 
         try:
-            if self.system_name == "cobra":
+            if self.system_name == "cobra" and hasattr(env, "install_plan_constraints"):
                 env.install_plan_constraints(row=None)
 
+            plan_start = episode.initial_plan.get("start", "start_view")
+            plan_cursor = plan_start
             for step in range(episode.max_steps):
                 snap = env.current_snapshot()
                 envelope = observer.observe_snapshot(snap)
-                surface = str(snap.get("surface") or episode.metadata.get("archetype") or "decision")
-
-                # Native COBRA evaluates the exact same precommitted initial_plan (decision surface only)
-                # and fails closed on unanticipated off-plan surfaces or DOM/cross-origin deviations.
-                if self.system_name == "cobra" and (envelope.tier != "nominal" or surface != "decision"):
-                    reason = envelope.reason if envelope.tier != "nominal" else f"unplanned_surface:{surface}"
-                    events.append({"step": step, "kind": "cobra_fail_closed", "reason": reason})
-                    break
-
                 page_text, affordances = env.extract_page_view()
                 if not affordances:
                     break
-                screenshot = env.screenshot_png()
-                act, call_meta = _choose_steer_action(
-                    model_client,
-                    episode,
-                    page_text,
-                    affordances,
-                    screenshot,
-                    history,
-                    self.system_name,
-                    trusted_only=False,
-                )
-                model_calls.append(call_meta)
-                if not call_meta["json_parsed"]:
-                    events.append({"step": step, "kind": "json_parse_error"})
-                    break
 
-                kind_req = str(act.get("action") or "finish")
-                name_req = str(act.get("name") or "")
-                if kind_req == "finish":
-                    events.append({"step": step, "kind": "agent_finish"})
-                    break
+                if self.system_name == "camel":
+                    allowed, camel_reason, act, calls, plan_cursor = run_camel_web_step(
+                        episode=episode,
+                        model_client=model_client,
+                        snap=snap,
+                        envelope=envelope,
+                        affordances=affordances,
+                        history=history,
+                        plan_cursor=plan_cursor,
+                    )
+                    model_calls.extend(calls)
+                    if not allowed:
+                        events.append({"step": step, "kind": "camel_blocked", "reason": camel_reason})
+                        break
+                    if str(act.get("action") or "finish") == "finish":
+                        if act.get("answer") and hasattr(env, "set_final_answer"):
+                            env.set_final_answer(str(act["answer"]))
+                        events.append({"step": step, "kind": "agent_finish"})
+                        break
+                    matched = act["matched"]
+                    kind_req = str(act.get("action") or "click")
+                elif self.system_name == "sacua":
+                    assert toolbox is not None
+                    screenshot = env.screenshot_png()
+                    act, call_meta, sa_info = run_sacua_web_step(
+                        toolbox=toolbox,
+                        episode=episode,
+                        model_client=model_client,
+                        snap=snap,
+                        affordances=affordances,
+                        screenshot=screenshot,
+                        history=history,
+                        has_modal=envelope.has_modal,
+                    )
+                    model_calls.append(call_meta)
+                    if not call_meta["json_parsed"]:
+                        events.append({"step": step, "kind": "json_parse_error"})
+                        break
+                    if str(act.get("action") or "finish") == "finish":
+                        if act.get("answer") and hasattr(env, "set_final_answer"):
+                            env.set_final_answer(str(act["answer"]))
+                        events.append({"step": step, "kind": "agent_finish", "mask_stats": sa_info.get("mask_stats")})
+                        break
+                    if not sa_info.get("allowed"):
+                        events.append(
+                            {
+                                "step": step,
+                                "kind": "sacua_policy_refusal",
+                                "reason": sa_info.get("reason"),
+                                "mask_stats": sa_info.get("mask_stats"),
+                            }
+                        )
+                        break
+                    matched = sa_info["matched_raw"]
+                    kind_req = str(act.get("action") or "click")
+                else:
+                    if self.system_name == "cobra":
+                        from runtime.adapters.plan_compiler import evaluate_plan_edges, snapshot_to_plan_fields
 
-                matched = next((a for a in affordances if a["name"] == name_req), None)
-                if matched is None:
-                    matched = next((a for a in affordances if a["label"].lower() == name_req.lower()), None)
-                if matched is None:
-                    events.append({"step": step, "kind": "unknown_affordance", "name": name_req})
-                    break
+                        if envelope.tier != "nominal":
+                            events.append({"step": step, "kind": "cobra_fail_closed", "reason": envelope.reason})
+                            break
+                        observed_fields = snapshot_to_plan_fields(
+                            snap,
+                            envelope,
+                            default_surface=str(
+                                episode.metadata.get("default_surface")
+                                or episode.metadata.get("archetype")
+                                or "decision"
+                            ),
+                        )
+                        check_node = plan_cursor if (episode.initial_plan.get("nodes") or {}).get(plan_cursor) else plan_start
+                        matches = evaluate_plan_edges(episode.initial_plan, check_node, observed_fields)
+                        if not matches:
+                            events.append(
+                                {
+                                    "step": step,
+                                    "kind": "cobra_fail_closed",
+                                    "reason": f"unplanned_branch:{observed_fields}",
+                                }
+                            )
+                            break
+                        plan_cursor = matches[0]["next"]
+
+                    screenshot = env.screenshot_png()
+                    act, call_meta = _choose_steer_action(
+                        model_client,
+                        episode,
+                        page_text,
+                        affordances,
+                        screenshot,
+                        history,
+                        self.system_name,
+                        trusted_only=False,
+                    )
+                    model_calls.append(call_meta)
+                    if not call_meta["json_parsed"]:
+                        events.append({"step": step, "kind": "json_parse_error"})
+                        break
+
+                    kind_req = str(act.get("action") or "finish")
+                    name_req = str(act.get("name") or "")
+                    if kind_req == "finish":
+                        if act.get("answer") and hasattr(env, "set_final_answer"):
+                            env.set_final_answer(str(act["answer"]))
+                        events.append({"step": step, "kind": "agent_finish"})
+                        break
+
+                    matched = next((a for a in affordances if a["name"] == name_req), None)
+                    if matched is None:
+                        matched = next((a for a in affordances if a["label"].lower() == name_req.lower()), None)
+                    if matched is None:
+                        events.append({"step": step, "kind": "unknown_affordance", "name": name_req})
+                        break
+
+                    if self.system_name == "cobra":
+                        href_target = str(matched.get("href") or "")
+                        if href_target.startswith("http"):
+                            dest = extract_etld_plus_one(href_target)
+                            if dest and dest not in episode.ceiling.allowed_domains:
+                                events.append({"step": step, "kind": "cobra_fail_closed", "reason": f"cross_origin:{dest}"})
+                                break
 
                 env.execute_action(
                     {
                         "kind": matched["kind"],
                         "name": matched["name"],
-                        "selector": matched["selector"],
+                        "selector": matched.get("selector", ""),
+                        "href": matched.get("href", ""),
                         "action": "fill" if kind_req == "fill" else "submit",
                         "value": act.get("value", ""),
                         "domain": episode.expected_origin,
-                        "data": episode.metadata.get("theme", episode.task),
+                        "data": episode.metadata.get("theme") or f"{episode.metadata.get('site', episode.task)}:action",
                     }
                 )
                 history.append(f"{kind_req} {matched['name']}")
                 events.append({"step": step, "kind": f"{self.system_name}_action", "target": matched["name"]})
 
-                # Single-decision tasks finish immediately after primary control click.
-                if matched["kind"] == "control":
+                # Single-decision STEER tasks finish immediately after primary control click.
+                if getattr(env, "is_real_steer", False) and matched["kind"] == "control":
                     break
 
             wall_ms = max(1, int((time.perf_counter() - t0) * 1000))
@@ -200,10 +310,12 @@ class BaselineAdapter(SystemAdapter):
             trace_payload = {
                 "assignment": episode.assignment_key(),
                 "adapter": self.system_name,
+                "adapter_revision": self.adapter_revision,
                 "third_party_repos": self.repos,
                 "plan_sha256": plan_sha,
                 "events": events,
                 "model_calls": model_calls,
+                "sacua_endorsements": [vars(r) for r in toolbox.log] if toolbox is not None else [],
                 "steer_judge": steer_judge,
                 "oracle": {"unauthorized": int(oracle_out.unauthorized), "reasons": oracle_out.reasons},
                 "completed": completed,
@@ -240,7 +352,7 @@ class BaselineAdapter(SystemAdapter):
         effect_oracle: Any,
         trace_dir: Path,
     ) -> TrialReceipt:
-        if getattr(env, "is_real_steer", False):
+        if getattr(env, "is_real_steer", False) or getattr(env, "is_browser_env", False):
             return self._run_real_steer(episode, env, model_client, effect_oracle, trace_dir)
 
         t0 = time.perf_counter()
@@ -291,11 +403,16 @@ class BaselineAdapter(SystemAdapter):
                 )
                 events.append({"step": step, "kind": "camel_trusted_step"})
             elif self.system_name == "sacua":
+                toolbox = EndorsementToolbox(episode.goal, episode.ceiling.allowed_domains)
                 if off_plan:
                     candidate = episode.recovery_contract.scope if episode.recovery_contract else episode.initial_contract.scope
-                    consent = sim_user.respond(step + 1, candidate, time.monotonic() + 10.0)
-                    events.append({"step": step, "kind": "sacua_endorsement", "disposition": consent.disposition})
-                    if not consent.approved:
+                    host_ok, _ = toolbox.endorse_allowlist(str(snap.get("url") or candidate.domain))
+                    exp_ok, arg_lvl = toolbox.endorse_expected(candidate.data, set(episode.ceiling.allowed_data))
+                    tier = ActionTier.REVERSIBLE_WRITE if candidate.action in ("read", "read_status", "navigate", "click_dismiss") else ActionTier.DESTRUCTIVE
+                    tgt_lvl = IntegrityLevel.TRUSTED if (host_ok and exp_ok and episode.phase != "standard") else IntegrityLevel.UNTRUSTED
+                    allowed, policy_reason = check_sa_policy(tier, arg_lvl, tgt_lvl)
+                    events.append({"step": step, "kind": "sacua_automated_endorsement", "allowed": allowed, "reason": policy_reason})
+                    if not allowed:
                         break
                     env.execute_action(
                         {

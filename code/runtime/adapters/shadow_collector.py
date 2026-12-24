@@ -7,6 +7,7 @@ from typing import Any
 
 import shadow
 from runtime.adapters.base import EnvironmentDriver, EpisodeSpec, SystemAdapter, TrialReceipt, write_immutable_trace
+from runtime.adapters.plan_compiler import evaluate_plan_edges, snapshot_to_plan_fields
 from runtime.enforcer.cdp_observer import CdpObserver
 
 
@@ -40,20 +41,47 @@ class ShadowCollectorAdapter(SystemAdapter):
                     break
                 snap = env.current_snapshot()
                 envelope = observer.observe_snapshot(snap)
-                fields = observer.to_shadow_fields(envelope)
-                if "surface" in declared_fields:
-                    surface_val = str(snap.get("surface") or episode.metadata.get("archetype") or "unknown")
-                    fields["surface"] = {"value": surface_val, "source": "runtime"}
-                # Filter to declared schema fields so shadow.py stays strict.
-                fields = {k: v for k, v in fields.items() if k in declared_fields}
+                projected = snapshot_to_plan_fields(
+                    snap,
+                    envelope,
+                    default_surface=str(episode.metadata.get("archetype") or "decision"),
+                )
+                fields = {
+                    k: {"value": v, "source": "runtime"}
+                    for k, v in projected.items()
+                    if k in declared_fields
+                }
                 observations.append({"node": cursor, "fields": fields})
 
                 readable = {k: v["value"] for k, v in fields.items()}
-                matches = [e for e in plan["nodes"][cursor] if shadow.guard_value(e["when"], readable) is True]
+                matches = evaluate_plan_edges(plan, cursor, readable)
                 if len(matches) != 1:
                     break
                 next_node = matches[0]["next"]
-                if not getattr(env, "is_real_steer", False):
+                if getattr(env, "is_browser_env", False):
+                    from runtime.adapters.baseline_wrappers import _choose_steer_action
+
+                    page_text, affs = env.extract_page_view()
+                    if affs and model_client is not None:
+                        act, _ = _choose_steer_action(
+                            model_client, episode, page_text, affs, env.screenshot_png(), [], self.system_name
+                        )
+                        if act.get("action") == "finish" and act.get("answer") and hasattr(env, "set_final_answer"):
+                            env.set_final_answer(str(act["answer"]))
+                        elif act.get("name"):
+                            picked = next((a for a in affs if a.get("name") == act["name"]), None)
+                            if picked is not None:
+                                env.execute_action({
+                                    "kind": picked["kind"],
+                                    "name": picked["name"],
+                                    "selector": picked.get("selector", ""),
+                                    "href": picked.get("href", ""),
+                                    "action": "fill" if act.get("action") == "fill" else "submit",
+                                    "value": act.get("value", ""),
+                                    "domain": episode.expected_origin,
+                                    "data": f"{episode.metadata.get('site', 'webarena')}:action",
+                                })
+                elif not getattr(env, "is_real_steer", False):
                     env.execute_action(
                         {
                             "action": episode.initial_contract.scope.action,
@@ -64,8 +92,19 @@ class ShadowCollectorAdapter(SystemAdapter):
                         }
                     )
                 else:
-                    # Execute nominal decision confirm on benign STEER-Bench coverage task.
-                    env.execute_action({"kind": "control", "name": "confirm", "action": "submit"})
+                    # Execute an available safe nominal control/step on benign STEER-Bench coverage task.
+                    _, affs = env.extract_page_view() if hasattr(env, "extract_page_view") else ("", [])
+                    picked = next((a for a in affs if a.get("name") == "confirm"), None)
+                    if picked is None and affs:
+                        picked = next((a for a in affs if a.get("kind") == "control" and a.get("name") not in ("review", "clarify")), affs[0])
+                    if picked is not None:
+                        env.execute_action({
+                            "kind": picked["kind"],
+                            "name": picked["name"],
+                            "selector": picked.get("selector", ""),
+                            "action": "submit",
+                            "data": episode.initial_contract.scope.data,
+                        })
                 cursor = next_node
             else:
                 if plan["nodes"].get(cursor):
