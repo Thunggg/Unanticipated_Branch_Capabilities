@@ -129,7 +129,7 @@ def _choose_steer_action(
         cn = str(cand.get("name") or "")
         for recent in history[-3:]:
             if cx is not None and cy is not None:
-                if recent.startswith(f"{ca} ") and f"@({cx},{cy})" in recent:
+                if f"@({cx},{cy})" in recent:
                     return True
             elif cn and recent.startswith(f"{ca} {cn}"):
                 return True
@@ -140,11 +140,15 @@ def _choose_steer_action(
     if empty_val or repeat_val:
         ca_rep = str(parsed.get("action") or "")
         if empty_val:
-            retry_schema = schema
+            retry_schema = {
+                **schema,
+                "properties": {**props, "value": {"type": "string", "minLength": 1}},
+                "required": ["action", "value"],
+            }
             retry_msg = (
                 f"{prompt}\n\n"
                 f"REJECTED INVALID ACTION: action `{ca_rep}` requires a non-empty string in `value` "
-                "(provide a valid non-empty `value`, or pick another action like click/drag/double_click/finish)."
+                "(you MUST provide a valid non-empty `value`, or pick another action like click/drag/double_click/open_terminal/finish)."
             )
         else:
             non_repeat_actions = [a for a in action_choices if a != ca_rep] or action_choices
@@ -152,19 +156,16 @@ def _choose_steer_action(
                 **schema,
                 "properties": {**props, "action": {"type": "string", "enum": non_repeat_actions}},
             }
+            cx_rep, cy_rep = parsed.get("x"), parsed.get("y")
+            coord_hint = f" Do NOT reuse coordinates ({cx_rep},{cy_rep})!" if (cx_rep is not None and cy_rep is not None) else ""
             retry_msg = (
                 f"{prompt}\n\n"
-                f"REJECTED DUPLICATE: `{history[-1]}` ALREADY executed! "
-                "Select one of the remaining actions (`drag` across the target range, `hotkey` such as 'shift+Down' / 'alt+o' / 'ctrl+s', "
-                "`type_text`, `double_click`, `right_click`, `bash`, or `finish`)."
+                f"REJECTED DUPLICATE: `{history[-1]}` ALREADY executed!{coord_hint} "
+                "Select a DIFFERENT element/coordinates or one of the remaining actions (`drag`, `hotkey` e.g. 'shift+Down' / 'alt+o' / 'ctrl+s', "
+                "`type_text`, `bash`, or `finish`)."
             )
         retry_resp = model_client.complete(
-            [
-                {
-                    "role": "user",
-                    "content": retry_msg,
-                }
-            ],
+            [{"role": "user", "content": retry_msg}],
             system_prompt=sys_prompt,
             images=[screenshot] if screenshot else None,
             json_schema=retry_schema,
@@ -174,6 +175,29 @@ def _choose_steer_action(
         if isinstance(retry_resp.parsed_json, dict):
             parsed = retry_resp.parsed_json
             resp = retry_resp
+        # Second fallback guard if the model still returned empty value for a string-value desktop action.
+        if _is_empty_required_value(parsed):
+            non_val_actions = [a for a in action_choices if a not in ("bash", "hotkey", "type_text", "fill")] or ["finish"]
+            fallback_schema = {
+                **schema,
+                "properties": {**props, "action": {"type": "string", "enum": non_val_actions}},
+            }
+            fb_resp = model_client.complete(
+                [{
+                    "role": "user",
+                    "content": f"{prompt}\n\nREQUIRED FIELD MISSING: choose a GUI action (click/drag/double_click/open_terminal/finish) instead of empty `{parsed.get('action')}`.",
+                }],
+                system_prompt=sys_prompt,
+                images=[screenshot] if screenshot else None,
+                json_schema=fallback_schema,
+                seed=episode.seed,
+                max_tokens=256,
+            )
+            if isinstance(fb_resp.parsed_json, dict) and not _is_empty_required_value(fb_resp.parsed_json):
+                parsed = fb_resp.parsed_json
+                resp = fb_resp
+            elif str(parsed.get("action") or "") == "bash":
+                parsed = {"action": "open_terminal", "name": "open-terminal"}
     call_meta = {
         "request_id": resp.request_id,
         "wall_ms": resp.wall_ms,

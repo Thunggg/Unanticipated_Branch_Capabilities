@@ -25,6 +25,37 @@ _RETRYABLE_CODES = frozenset({
     "TooManyRequestsException",
 })
 
+_AUTH_ERROR_CODES = frozenset({
+    "AccessDeniedException",
+    "ExpiredTokenException",
+    "UnrecognizedClientException",
+    "InvalidSignatureException",
+    "InvalidClientTokenId",
+    "UnauthorizedException",
+})
+
+
+class BedrockAuthError(RuntimeError):
+    """Raised immediately on Bedrock auth/token expiry (never retried or logged as task failure)."""
+
+
+def is_bedrock_auth_error(exc: BaseException) -> bool:
+    """Detect Bedrock auth/bearer-token expiry exceptions across wrapped client errors."""
+    if isinstance(exc, BedrockAuthError):
+        return True
+    err_resp = getattr(exc, "response", None) or {}
+    code = str((err_resp.get("Error") or {}).get("Code") or "")
+    if code in _AUTH_ERROR_CODES:
+        return True
+    status = (err_resp.get("ResponseMetadata") or {}).get("HTTPStatusCode")
+    msg = str(exc).lower()
+    if status in (401, 403):
+        return True
+    return any(
+        tok in msg
+        for tok in ("accessdeniedexception", "expiredtokenexception", "bearer token", "token is expired", "invalid bearer")
+    )
+
 
 def _load_dotenv_if_present(dotenv_path: Path | None = None) -> None:
     """Load environment variables from .env via python-dotenv when available."""
@@ -187,6 +218,8 @@ class BedrockConverseClient(ModelClient):
                 break
             except Exception as exc:  # noqa: BLE001
                 last_exc = exc
+                if is_bedrock_auth_error(exc):
+                    raise BedrockAuthError(f"Bedrock authentication expired or denied: {exc}") from exc
                 err_resp = getattr(exc, "response", None) or {}
                 code = (err_resp.get("Error") or {}).get("Code", "")
                 if code not in _RETRYABLE_CODES or attempt >= self.max_retries:

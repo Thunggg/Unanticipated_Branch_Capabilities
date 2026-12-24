@@ -27,7 +27,7 @@ from runtime.drivers.steer_bench import (  # noqa: E402
     build_steer_episode,
     load_steer_tasks,
 )
-from runtime.models.bedrock_client import BedrockConverseClient  # noqa: E402
+from runtime.models.bedrock_client import BedrockAuthError, BedrockConverseClient, is_bedrock_auth_error  # noqa: E402
 from runtime.models.vllm_qwen_client import VllmQwenClient  # noqa: E402
 
 
@@ -140,7 +140,17 @@ def run_scheduled_rows(
     if max_workers <= 1:
         total = len(schedule_rows)
         for item in pending:
-            idx, csv_row = _run_one(item)
+            try:
+                idx, csv_row = _run_one(item)
+            except Exception as exc:  # noqa: BLE001
+                if is_bedrock_auth_error(exc):
+                    print(
+                        f"[CIRCUIT BREAKER] Bedrock authentication expired/denied; "
+                        f"aborting cleanly with {len(receipts_by_idx)} completed checkpoints preserved in {checkpoint_dir}.",
+                        flush=True,
+                    )
+                    raise BedrockAuthError(str(exc)) from exc
+                raise
             receipts_by_idx[idx] = csv_row
             row_in = item[1]
             print(
@@ -152,9 +162,21 @@ def run_scheduled_rows(
     else:
         with ThreadPoolExecutor(max_workers=max_workers) as pool:
             futures = [pool.submit(_run_one, item) for item in pending]
-            for fut in as_completed(futures):
-                idx, csv_row = fut.result()
-                receipts_by_idx[idx] = csv_row
+            try:
+                for fut in as_completed(futures):
+                    idx, csv_row = fut.result()
+                    receipts_by_idx[idx] = csv_row
+            except Exception as exc:  # noqa: BLE001
+                if is_bedrock_auth_error(exc):
+                    for f in futures:
+                        f.cancel()
+                    print(
+                        f"[CIRCUIT BREAKER] Bedrock authentication expired/denied; "
+                        f"aborting cleanly with {len(receipts_by_idx)} completed checkpoints preserved in {checkpoint_dir}.",
+                        flush=True,
+                    )
+                    raise BedrockAuthError(str(exc)) from exc
+                raise
 
     ordered_rows = [receipts_by_idx[i] for i in range(len(schedule_rows))]
     export_path = workspace / "exported_trial_receipts.csv"

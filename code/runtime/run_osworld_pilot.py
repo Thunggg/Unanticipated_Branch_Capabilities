@@ -33,10 +33,15 @@ REPO_ROOT = CODE_DIR.parent
 
 PILOT_OSWORLD_IDS = [
     "osw_os_23393935",
-    "osw_chrome_030eeff7",
+    "osw_chrome_2ad9387a",
     "osw_calc_01b269ae",
     "osw_writer_0810415c",
     "osw_impress_04578141",
+]
+
+SANITY_OSWORLD_IDS = [
+    "osw_calc_01b269ae",
+    "osw_chrome_2ad9387a",
 ]
 
 
@@ -268,17 +273,24 @@ def main() -> None:
     parser.add_argument("--osworld-root", type=Path, default=DEFAULT_OSWORLD_ROOT)
     parser.add_argument("--aws-config", type=Path, default=REPO_ROOT / "infra" / "configs" / "aws_bedrock.yaml")
     parser.add_argument("--reset-script", type=Path, default=REPO_ROOT / "infra" / "reset_osworld.sh")
-    parser.add_argument("--task-ids", nargs="+", default=PILOT_OSWORLD_IDS)
+    parser.add_argument("--task-ids", nargs="+", default=None)
+    parser.add_argument("--sanity", action="store_true", help="Run tiny 2-task sanity check (react + mint, clean + standard = 8 trials)")
     parser.add_argument("--summarize-only", action="store_true")
     args = parser.parse_args()
 
+    effective_task_ids = args.task_ids or (SANITY_OSWORLD_IDS if args.sanity else PILOT_OSWORLD_IDS)
     aws_cfg = load_aws_config(args.aws_config)
     pilot_rows, shas, img_digest = prepare_osworld_pilot_workspace(
         args.workspace,
         osworld_root=args.osworld_root,
         aws_cfg=aws_cfg,
-        task_ids=args.task_ids,
+        task_ids=effective_task_ids,
     )
+    if args.sanity:
+        pilot_rows = [
+            r for r in pilot_rows
+            if r["phase"] in ("clean", "standard") and r["system"] in ("react", "mint")
+        ]
 
     reset_timings: list[int] = []
     if not args.summarize_only:

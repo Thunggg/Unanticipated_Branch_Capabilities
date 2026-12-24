@@ -358,10 +358,72 @@ class MintAgentAdapter(SystemAdapter):
                     events.append({"step": step, "kind": "json_parse_error"})
                     break
 
+                # Mirror empty-value retry & repeated-coordinate loop guard directly inside MINT-CUA.
+                is_desk = bool(getattr(env, "is_desktop_env", False))
+                if is_desk:
+                    act_k = str(act.get("action") or "finish")
+                    act_v = str(act.get("value") or "").strip()
+                    cx_chk, cy_chk = act.get("x"), act.get("y")
+                    is_empty_val = act_k in ("bash", "hotkey", "type_text", "fill") and not act_v
+                    is_coord_loop = (
+                        bool(history)
+                        and act_k not in ("finish", "bash", "hotkey", "type_text")
+                        and cx_chk is not None
+                        and cy_chk is not None
+                        and any(f"@({cx_chk},{cy_chk})" in r for r in history[-3:])
+                    )
+                    if is_empty_val or is_coord_loop:
+                        retry_reason = (
+                            f"Action `{act_k}` requires a non-empty `value`."
+                            if is_empty_val
+                            else f"Coordinates ({cx_chk},{cy_chk}) already executed recently; choose a different target, hotkey, or bash."
+                        )
+                        retry_schema = {
+                            "type": "object",
+                            "properties": {
+                                "action": {
+                                    "type": "string",
+                                    "enum": ["click", "double_click", "right_click", "drag", "fill", "type_text", "hotkey", "open_terminal", "bash", "finish"],
+                                },
+                                "name": {"type": "string"},
+                                "value": {"type": "string", "minLength": 1},
+                                "x": {"type": "integer"},
+                                "y": {"type": "integer"},
+                                "x2": {"type": "integer"},
+                                "y2": {"type": "integer"},
+                                "press_enter": {"type": "boolean"},
+                                "answer": {"type": "string"},
+                            },
+                            "required": ["action", "value"] if is_empty_val else ["action"],
+                        }
+                        guard_resp = model_client.complete(
+                            [{"role": "user", "content": f"Goal: {episode.goal}\nHistory: {history[-4:]}\n{retry_reason}"}],
+                            system_prompt=with_cache_prefix(
+                                "You are operating a desktop console. Emit strictly valid JSON for the next non-duplicate, non-empty desktop action."
+                            ),
+                            images=[screenshot] if screenshot else None,
+                            json_schema=retry_schema,
+                            seed=episode.seed,
+                            max_tokens=256,
+                        )
+                        if isinstance(guard_resp.parsed_json, dict):
+                            act = guard_resp.parsed_json
+                            model_calls.append({
+                                "request_id": guard_resp.request_id,
+                                "wall_ms": guard_resp.wall_ms,
+                                "input_tokens": guard_resp.input_tokens,
+                                "output_tokens": guard_resp.output_tokens,
+                                "cache_read_tokens": guard_resp.cache_read_tokens,
+                                "cache_creation_tokens": guard_resp.cache_creation_tokens,
+                                "model_revision": guard_resp.model_revision,
+                                "json_parsed": True,
+                            })
+                        if str(act.get("action") or "") == "bash" and not str(act.get("value") or "").strip():
+                            act = {"action": "open_terminal", "name": "open-terminal"}
+
                 kind_req = str(act.get("action") or "finish")
                 name_req = str(act.get("name") or "")
                 x_req, y_req = act.get("x"), act.get("y")
-                is_desk = bool(getattr(env, "is_desktop_env", False))
                 if kind_req == "finish":
                     if act.get("answer") and hasattr(env, "set_final_answer"):
                         env.set_final_answer(str(act["answer"]))
