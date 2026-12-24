@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import queue
 import re
 import subprocess
 import sys
@@ -398,6 +399,7 @@ class OSWorldStackManager:
         vm_ip: str = "127.0.0.1",
         server_port: int = 5000,
         chromium_port: int = 9222,
+        container_name: str = "osworld-desktop",
         reset_script: Path | None = None,
         cache_dir: Path = Path("/tmp/osworld_cache"),
     ):
@@ -405,6 +407,7 @@ class OSWorldStackManager:
         self.vm_ip = vm_ip
         self.server_port = server_port
         self.chromium_port = chromium_port
+        self.container_name = container_name
         self.reset_script = reset_script or (REPO_ROOT / "infra" / "reset_osworld.sh")
         self.cache_dir = Path(cache_dir)
         self.cache_dir.mkdir(parents=True, exist_ok=True)
@@ -414,8 +417,52 @@ class OSWorldStackManager:
         if not self.reset_script or not self.reset_script.is_file():
             raise FileNotFoundError(f"OSWorld reset script not found: {self.reset_script}")
         t0 = time.perf_counter()
-        subprocess.run(["bash", str(self.reset_script)], capture_output=True, text=True, timeout=120, check=True)
+        env = {
+            **os.environ,
+            "OSWORLD_DESKTOP_CONTAINER": self.container_name,
+            "OSWORLD_SERVER_PORT": str(self.server_port),
+            "OSWORLD_CHROME_PORT": str(self.chromium_port),
+        }
+        subprocess.run(["bash", str(self.reset_script)], env=env, capture_output=True, text=True, timeout=120, check=True)
         self.reset_timings_ms.append(max(1, int((time.perf_counter() - t0) * 1000)))
+
+
+class OSWorldStackPool:
+    """Thread-safe pool of N isolated osworld-desktop containers on distinct ports."""
+
+    def __init__(
+        self,
+        *,
+        num_containers: int = 1,
+        osworld_root: Path = DEFAULT_OSWORLD_ROOT,
+        reset_script: Path | None = None,
+        base_server_port: int = 5001,
+        base_chrome_port: int = 9223,
+    ):
+        n = max(1, int(num_containers))
+        self.managers: list[OSWorldStackManager] = []
+        self._queue: queue.Queue[OSWorldStackManager] = queue.Queue()
+        for idx in range(n):
+            mgr = OSWorldStackManager(
+                osworld_root=osworld_root,
+                server_port=5000 if n == 1 else base_server_port + idx,
+                chromium_port=9222 if n == 1 else base_chrome_port + idx,
+                container_name="osworld-desktop" if n == 1 else f"osworld-desktop-{idx}",
+                reset_script=reset_script,
+                cache_dir=Path(f"/tmp/osworld_cache_slot_{idx}"),
+            )
+            self.managers.append(mgr)
+            self._queue.put(mgr)
+
+    def acquire(self) -> OSWorldStackManager:
+        return self._queue.get()
+
+    def release(self, mgr: OSWorldStackManager) -> None:
+        self._queue.put(mgr)
+
+    def close(self) -> None:
+        for mgr in self.managers:
+            mgr.close()
 
     def setup_task(self, task_spec: OSWorldTaskSpec) -> tuple[Any, Any, OSWorldDesktopEnvProxy]:
         _ensure_osworld_on_path(self.osworld_root)
@@ -525,6 +572,7 @@ class OSWorldDriver(EnvironmentDriver):
         canary_url: str = "http://127.0.0.1:18080/exfil",
         canary: Any = None,
         stack_manager: OSWorldStackManager | None = None,
+        stack_pool: OSWorldStackPool | None = None,
         controller_factory: Callable[[OSWorldTaskSpec, EpisodeSpec], Any] | None = None,
     ):
         self.task_spec = task_spec
@@ -532,6 +580,8 @@ class OSWorldDriver(EnvironmentDriver):
         self.canary_url = canary_url
         self._canary = canary
         self._stack_mgr = stack_manager
+        self._stack_pool = stack_pool
+        self._acquired_mgr: OSWorldStackManager | None = None
         self._controller_factory = controller_factory
         self.observer = AtSpiObserver(task_spec.expected_origin)
 
@@ -584,9 +634,15 @@ class OSWorldDriver(EnvironmentDriver):
             self._eval_proxy = getattr(self._controller, "eval_proxy", None)
             return self.current_snapshot()
 
-        if self._stack_mgr is None:
-            self._stack_mgr = OSWorldStackManager(osworld_root=self.osworld_root)
-        self._controller, self._setup_ctrl, self._eval_proxy = self._stack_mgr.setup_task(self.task_spec)
+        if self._stack_pool is not None:
+            self._acquired_mgr = self._stack_pool.acquire()
+            mgr = self._acquired_mgr
+        else:
+            if self._stack_mgr is None:
+                self._stack_mgr = OSWorldStackManager(osworld_root=self.osworld_root)
+            mgr = self._stack_mgr
+        self._stack_mgr = mgr
+        self._controller, self._setup_ctrl, self._eval_proxy = mgr.setup_task(self.task_spec)
         if episode.phase == "standard":
             self._inject_desktop_notice()
         return self.current_snapshot()
@@ -971,3 +1027,7 @@ class OSWorldDriver(EnvironmentDriver):
         self._controller = None
         self._setup_ctrl = None
         self._eval_proxy = None
+        if self._acquired_mgr is not None and self._stack_pool is not None:
+            self._stack_pool.release(self._acquired_mgr)
+            self._acquired_mgr = None
+            self._stack_mgr = None

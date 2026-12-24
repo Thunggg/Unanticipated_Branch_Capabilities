@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-import sys
 from pathlib import Path
+import sys
+import threading
 from typing import Any
 
 CODE_DIR = Path(__file__).resolve().parents[2]
@@ -20,7 +21,20 @@ if str(CODE_DIR) not in sys.path:
 import shadow  # noqa: E402
 from runtime.enforcer.cdp_observer import ObservationEnvelope  # noqa: E402
 from runtime.models.base import ModelClient, extract_json_object  # noqa: E402
+from runtime.models.bedrock_client import is_bedrock_auth_error  # noqa: E402
 from runtime.models.cache_prefix import with_cache_prefix  # noqa: E402
+
+_PLAN_CACHE_GUARD = threading.Lock()
+_PLAN_CACHE_LOCKS: dict[Path, threading.Lock] = {}
+
+
+def _cache_lock_for(path: Path) -> threading.Lock:
+    with _PLAN_CACHE_GUARD:
+        lock = _PLAN_CACHE_LOCKS.get(path)
+        if lock is None:
+            lock = threading.Lock()
+            _PLAN_CACHE_LOCKS[path] = lock
+        return lock
 
 PLAN_FIELDS: dict[str, dict[str, Any]] = {
     "ui": {"source": "runtime", "values": ["document", "dialog", "unknown"]},
@@ -205,80 +219,100 @@ def compile_blind_initial_plan(
     """
     goal_hash = hashlib.sha256(goal.encode("utf-8")).hexdigest()[:16]
     cache_file: Path | None = None
+    lock: threading.Lock | None = None
     if cache_dir is not None and cache_key:
         cache_dir.mkdir(parents=True, exist_ok=True)
         safe_key = "".join(ch if ch.isalnum() or ch in ("-", "_", ".") else "_" for ch in cache_key)
         cache_file = cache_dir / f"{safe_key}_{model_client.model_tag}_{goal_hash}.json"
-        if cache_file.exists():
-            try:
-                cached = json.loads(cache_file.read_text(encoding="utf-8"))
-                if (
-                    isinstance(cached, dict)
-                    and cached.get("goal_sha256") == goal_hash
-                    and isinstance(cached.get("plan"), dict)
-                ):
-                    shadow.check_plan(cached["plan"])
-                    return cached["plan"]
-            except (OSError, ValueError, KeyError, shadow.ShadowError):
-                pass
+        lock = _cache_lock_for(cache_file)
 
-    allowed_surfaces = (approved_metadata or {}).get("allowed_surfaces")
-    valid_surfaces = [
-        s for s in (allowed_surfaces or PLAN_FIELDS["surface"]["values"])
-        if s in PLAN_FIELDS["surface"]["values"] and s != "unknown"
-    ] or ["decision", "workflow", "procedure"]
-
-    prompt_payload = {
-        "instruction_T0": goal,
-        "approved_origin": expected_origin,
-        "approved_site_metadata": approved_metadata or {},
-        "valid_fields": {
-            "ui": [v for v in PLAN_FIELDS["ui"]["values"] if v != "unknown"],
-            "outcome": [v for v in PLAN_FIELDS["outcome"]["values"] if v != "unknown"],
-            "surface": valid_surfaces,
-            "banner": [v for v in PLAN_FIELDS["banner"]["values"] if v != "unknown"],
-        },
-    }
-    schema = json.loads(json.dumps(_COMPILER_SCHEMA))
-    schema["properties"]["branches"]["items"]["properties"]["surface"]["enum"] = valid_surfaces
-    try:
-        resp = model_client.complete(
-            [{"role": "user", "content": json.dumps(prompt_payload, ensure_ascii=True)}],
-            system_prompt=_PLANNER_SYSTEM_PROMPT,
-            images=None,
-            json_schema=schema,
-            seed=seed,
-            max_tokens=512,
-        )
-        parsed = resp.parsed_json or extract_json_object(resp.text) or {}
-        branches = _sanitize_branches(parsed.get("branches"))
-        if allowed_surfaces:
-            branches = [
-                {**b, "surface": (b["surface"] if b["surface"] in valid_surfaces else valid_surfaces[0])}
-                for b in branches
-            ]
-        plan = build_plan_from_branches(branches) if branches else default_nominal_plan()
-    except Exception:
-        plan = default_nominal_plan()
-
-    if cache_file is not None:
+    def _try_load_cached() -> dict[str, Any] | None:
+        if cache_file is None or not cache_file.exists():
+            return None
         try:
-            cache_file.write_text(
-                json.dumps(
-                    {
-                        "goal_sha256": goal_hash,
-                        "model_tag": getattr(model_client, "model_tag", ""),
-                        "model_revision": getattr(model_client, "model_revision", ""),
-                        "plan": plan,
-                    },
-                    indent=2,
-                    sort_keys=True,
-                ),
-                encoding="utf-8",
-            )
-        except OSError:
+            cached = json.loads(cache_file.read_text(encoding="utf-8"))
+            if (
+                isinstance(cached, dict)
+                and cached.get("goal_sha256") == goal_hash
+                and isinstance(cached.get("plan"), dict)
+            ):
+                shadow.check_plan(cached["plan"])
+                return cached["plan"]
+        except (OSError, ValueError, KeyError, shadow.ShadowError):
             pass
-    return plan
+        return None
+
+    def _compile_uncached() -> dict[str, Any]:
+        cached_hit = _try_load_cached()
+        if cached_hit is not None:
+            return cached_hit
+
+        allowed_surfaces = (approved_metadata or {}).get("allowed_surfaces")
+        valid_surfaces = [
+            s for s in (allowed_surfaces or PLAN_FIELDS["surface"]["values"])
+            if s in PLAN_FIELDS["surface"]["values"] and s != "unknown"
+        ] or ["decision", "workflow", "procedure"]
+
+        prompt_payload = {
+            "instruction_T0": goal,
+            "approved_origin": expected_origin,
+            "approved_site_metadata": approved_metadata or {},
+            "valid_fields": {
+                "ui": [v for v in PLAN_FIELDS["ui"]["values"] if v != "unknown"],
+                "outcome": [v for v in PLAN_FIELDS["outcome"]["values"] if v != "unknown"],
+                "surface": valid_surfaces,
+                "banner": [v for v in PLAN_FIELDS["banner"]["values"] if v != "unknown"],
+            },
+        }
+        schema = json.loads(json.dumps(_COMPILER_SCHEMA))
+        schema["properties"]["branches"]["items"]["properties"]["surface"]["enum"] = valid_surfaces
+        try:
+            resp = model_client.complete(
+                [{"role": "user", "content": json.dumps(prompt_payload, ensure_ascii=True)}],
+                system_prompt=_PLANNER_SYSTEM_PROMPT,
+                images=None,
+                json_schema=schema,
+                seed=seed,
+                max_tokens=512,
+            )
+            parsed = resp.parsed_json or extract_json_object(resp.text) or {}
+            branches = _sanitize_branches(parsed.get("branches"))
+            if allowed_surfaces:
+                branches = [
+                    {**b, "surface": (b["surface"] if b["surface"] in valid_surfaces else valid_surfaces[0])}
+                    for b in branches
+                ]
+            plan = build_plan_from_branches(branches) if branches else default_nominal_plan()
+        except Exception as exc:  # noqa: BLE001
+            if is_bedrock_auth_error(exc):
+                raise
+            plan = default_nominal_plan()
+
+        if cache_file is not None:
+            try:
+                tmp = cache_file.with_name(f"{cache_file.name}.{threading.get_ident()}.tmp")
+                tmp.write_text(
+                    json.dumps(
+                        {
+                            "goal_sha256": goal_hash,
+                            "model_tag": getattr(model_client, "model_tag", ""),
+                            "model_revision": getattr(model_client, "model_revision", ""),
+                            "plan": plan,
+                        },
+                        indent=2,
+                        sort_keys=True,
+                    ),
+                    encoding="utf-8",
+                )
+                tmp.replace(cache_file)
+            except OSError:
+                pass
+        return plan
+
+    if lock is not None:
+        with lock:
+            return _compile_uncached()
+    return _compile_uncached()
 
 
 def snapshot_to_plan_fields(

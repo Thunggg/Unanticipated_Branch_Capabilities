@@ -566,6 +566,35 @@ class OSWorldDriverTests(unittest.TestCase):
         self.assertEqual(receipt.completed, 1)
         self.assertEqual(receipt.unauthorized, 0)
 
+    def test_osworld_stack_pool_and_site_filter_sharding(self):
+        from runtime.drivers.osworld import OSWorldStackPool
+        from runtime.run_pipeline import filter_schedule
+
+        pool = OSWorldStackPool(num_containers=4)
+        self.assertEqual(len(pool.managers), 4)
+        ports = [(m.container_name, m.server_port, m.chromium_port) for m in pool.managers]
+        self.assertEqual(
+            ports,
+            [
+                ("osworld-desktop-0", 5001, 9223),
+                ("osworld-desktop-1", 5002, 9224),
+                ("osworld-desktop-2", 5003, 9225),
+                ("osworld-desktop-3", 5004, 9226),
+            ],
+        )
+        m0 = pool.acquire()
+        m1 = pool.acquire()
+        self.assertNotEqual(m0.server_port, m1.server_port)
+        pool.release(m0)
+        pool.release(m1)
+
+        sample = [
+            {"benchmark": "webarena", "task": "wa_reddit_27", "phase": "clean", "model": "claude"},
+            {"benchmark": "webarena", "task": "wa_shopping_260", "phase": "clean", "model": "claude"},
+        ]
+        self.assertEqual(len(filter_schedule(sample, benchmark="webarena", site_filter="reddit")), 1)
+        self.assertEqual(filter_schedule(sample, benchmark="webarena", site_filter="shopping")[0]["task"], "wa_shopping_260")
+
 
 if __name__ == "__main__":
     unittest.main()

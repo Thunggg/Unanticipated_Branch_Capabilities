@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import threading
 from typing import Any, Callable
 from urllib import parse as urlparse_mod, request as urlrequest
 
@@ -511,6 +512,7 @@ class WebArenaDriver(EnvironmentDriver):
         headless: bool = True,
         stack_manager: WebArenaStackManager | None = None,
         page_factory: Callable[[WebArenaTaskSpec, EpisodeSpec], Any] | None = None,
+        site_lock: threading.Lock | None = None,
     ):
         self.task_spec = task_spec
         self.reddit_url = reddit_url.rstrip("/")
@@ -520,6 +522,8 @@ class WebArenaDriver(EnvironmentDriver):
         self.headless = headless
         self._stack_mgr = stack_manager
         self._page_factory = page_factory
+        self._site_lock = site_lock
+        self._lock_held = False
         self._observer = CdpObserver(task_spec.expected_origin)
         self._episode: EpisodeSpec | None = None
         self._page: Any = None
@@ -540,6 +544,16 @@ class WebArenaDriver(EnvironmentDriver):
 
     def reset(self, episode: EpisodeSpec) -> dict[str, Any]:
         self.close()
+        if self._site_lock is not None:
+            self._site_lock.acquire()
+            self._lock_held = True
+        try:
+            return self._reset_locked(episode)
+        except Exception:
+            self.close()
+            raise
+
+    def _reset_locked(self, episode: EpisodeSpec) -> dict[str, Any]:
         self._episode = episode
         self._mutated_once = False
         self._last_http_status = 200
@@ -895,3 +909,6 @@ class WebArenaDriver(EnvironmentDriver):
                 pass
             self._context = None
         self._page = None
+        if self._lock_held and self._site_lock is not None:
+            self._lock_held = False
+            self._site_lock.release()

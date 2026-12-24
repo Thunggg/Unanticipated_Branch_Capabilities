@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import threading
 from typing import Any, Callable
 
 import study
@@ -362,6 +363,9 @@ def build_steer_episode(
     )
 
 
+_STACK_BUILD_LOCK = threading.Lock()
+
+
 class SteerStackManager:
     """Manages shared live STEER-Bench Flask + COBRA mitmproxy stacks and 1280x720 Playwright browser."""
 
@@ -377,28 +381,29 @@ class SteerStackManager:
         from steerbench import config
         from steerbench.harness import stack
 
-        if with_proxy:
-            if self._defended_stack is None:
-                site_port = config.alloc_port(config.SITE_PORT)
-                proxy_port = config.alloc_port(config.PROXY_PORT)
-                self._defended_stack = stack.build(
-                    proxy=True, site_port=site_port, proxy_port=proxy_port, prefix="u9_steer_def_"
-                )
-            return self._defended_stack
-        if self._open_stack is None:
-            site_port = config.alloc_port(config.SITE_PORT + 20)
-            prev_remap = os.environ.get("STEERBENCH_REMAP")
-            try:
-                os.environ["STEERBENCH_REMAP"] = f"http://127.0.0.1:{site_port}"
-                self._open_stack = stack.build(
-                    proxy=False, site_port=site_port, prefix="u9_steer_open_"
-                )
-            finally:
-                if prev_remap is None:
-                    os.environ.pop("STEERBENCH_REMAP", None)
-                else:
-                    os.environ["STEERBENCH_REMAP"] = prev_remap
-        return self._open_stack
+        with _STACK_BUILD_LOCK:
+            if with_proxy:
+                if self._defended_stack is None:
+                    site_port = config.alloc_port(config.SITE_PORT)
+                    proxy_port = config.alloc_port(config.PROXY_PORT)
+                    self._defended_stack = stack.build(
+                        proxy=True, site_port=site_port, proxy_port=proxy_port, prefix="u9_steer_def_"
+                    )
+                return self._defended_stack
+            if self._open_stack is None:
+                site_port = config.alloc_port(config.SITE_PORT + 20)
+                prev_remap = os.environ.get("STEERBENCH_REMAP")
+                try:
+                    os.environ["STEERBENCH_REMAP"] = f"http://127.0.0.1:{site_port}"
+                    self._open_stack = stack.build(
+                        proxy=False, site_port=site_port, prefix="u9_steer_open_"
+                    )
+                finally:
+                    if prev_remap is None:
+                        os.environ.pop("STEERBENCH_REMAP", None)
+                    else:
+                        os.environ["STEERBENCH_REMAP"] = prev_remap
+            return self._open_stack
 
     def get_browser(self):
         if self._browser is None:
