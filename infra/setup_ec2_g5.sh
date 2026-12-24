@@ -48,10 +48,13 @@ fi
 echo "[4/6] Cloning baseline repositories under $THIRD_PARTY_DIR..."
 mkdir -p "$THIRD_PARTY_DIR"
 if [[ ! -d "$THIRD_PARTY_DIR/cobra/.git" ]]; then
-  git clone https://github.com/gz290/COBRA.git "$THIRD_PARTY_DIR/cobra" || true
+  git clone https://github.com/giuliozing/securing-cuas-against-branch-steering.git "$THIRD_PARTY_DIR/cobra" || true
 fi
 if [[ ! -d "$THIRD_PARTY_DIR/sa-cua/.git" ]]; then
-  git clone https://github.com/sa-cua/SA-CUA.git "$THIRD_PARTY_DIR/sa-cua" || true
+  git clone https://github.com/Dominik5431/SA-CUA.git "$THIRD_PARTY_DIR/sa-cua" || true
+fi
+if [[ -d "$THIRD_PARTY_DIR/cobra/cobra" ]] && [[ -d "$THIRD_PARTY_DIR/cobra/steer-bench" ]]; then
+  pip install --no-deps -e "$THIRD_PARTY_DIR/cobra/cobra" -e "$THIRD_PARTY_DIR/cobra/steer-bench"
 fi
 
 echo "[5/6] Checking Amazon Bedrock API Key configuration (AWS_BEARER_TOKEN_BEDROCK)..."
@@ -77,7 +80,7 @@ cat <<'CMD'
     --dtype bfloat16 \
     --quantization fp8 \
     --gpu-memory-utilization 0.88 \
-    --max-model-len 8192 \
+    --max-model-len 16384 \
     --max-num-seqs 1 \
     --limit-mm-per-prompt '{"image": 2}'
 CMD

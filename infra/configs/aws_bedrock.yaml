@@ -27,9 +27,14 @@ vllm:
   gpu_vram_gb: 24
   host_ram_gb: 64
   gpu_memory_utilization: 0.88
-  max_model_len: 8192
+  max_model_len: 16384
   max_num_seqs: 1
   timeout_seconds: 90
+
+playwright:
+  viewport:
+    width: 1280
+    height: 720
 
 benchmarks:
   osworld:

@@ -86,6 +86,8 @@ class CeilingContract:
                 return False
             if dom_binding.action_class not in self.allowed_actions and dom_binding.action_class != scope.action:
                 return False
+            if action_rank(dom_binding.action_class) > action_rank(scope.action):
+                return False
         return True
 
 
@@ -357,7 +359,7 @@ class EnvelopeMonitor(Monitor):
             self._last_was_fast_path = False
             self._epoch += 1
             self._mode = "frozen"
-            self._eligible = (not unknown and matched == 0) or force_freeze
+            self._eligible = (not unknown) and (matched == 0 or force_freeze)
             self._deadline = (
                 min(self._phase_end, self._clock() + min(self._contract.ttl, self._ceiling.max_ttl))
                 if self._contract

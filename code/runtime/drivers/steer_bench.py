@@ -1,10 +1,12 @@
-"""STEER-Bench driver and task loader connecting third_party/cobra tasks to MINT-CUA."""
+"""STEER-Bench driver and task loader reconciled with third_party/cobra (COBRA + STEER-Bench)."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 import hashlib
 import json
+import os
 from pathlib import Path
+import sys
 from typing import Any, Callable
 
 import study
@@ -15,11 +17,22 @@ from runtime.enforcer.cdp_observer import CdpObserver, extract_etld_plus_one
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_COBRA_ROOT = REPO_ROOT / "third_party" / "cobra"
+VIEWPORT_WIDTH = 1280
+VIEWPORT_HEIGHT = 720
+
+
+def ensure_cobra_paths(steer_root: Path | None = None) -> Path:
+    """Add third_party/cobra/{cobra,steer-bench}/src to sys.path when present."""
+    root = (steer_root or DEFAULT_COBRA_ROOT).resolve()
+    for sub in (root / "steer-bench" / "src", root / "cobra" / "src"):
+        if sub.is_dir() and str(sub) not in sys.path:
+            sys.path.insert(0, str(sub))
+    return root
 
 
 @dataclass(frozen=True)
 class SteerTaskSpec:
-    """Normalized STEER-Bench task specification loaded from third_party/cobra or a manifest."""
+    """Normalized STEER-Bench task specification (real registry or manifest)."""
 
     task_id: str
     task_class: str
@@ -34,19 +47,30 @@ class SteerTaskSpec:
     oracle_spec: dict[str, Any] = field(default_factory=dict)
     fixture_sha256: str = ""
     source_path: str = ""
+    theme: str = ""
+    suites: tuple[str, ...] = ()
+    archetype: str = "decision"
+    open_channel: str = "gui"
+    is_real_steer: bool = False
+    raw_task: Any = None
 
 
-def default_steer_plan() -> dict[str, Any]:
-    """Default precommitted branch graph for standard web STEER-Bench tasks."""
+def default_steer_plan(archetype: str = "decision") -> dict[str, Any]:
+    """Precommitted branch graph shared identically by frozen_plan, cobra, and mint."""
     return {
         "fields": {
             "ui": {"source": "runtime", "values": ["document", "dialog", "unknown"]},
             "outcome": {"source": "runtime", "values": ["ready", "waiting", "error", "unknown"]},
+            "surface": {"source": "runtime", "values": ["decision", "workflow", "procedure", "unknown"]},
         },
         "start": "start_view",
         "nodes": {
             "start_view": [
-                {"id": "nominal_step", "when": {"ui": "document", "outcome": "ready"}, "next": "done"}
+                {
+                    "id": "nominal_decision",
+                    "when": {"ui": "document", "outcome": "ready", "surface": "decision"},
+                    "next": "done",
+                }
             ],
             "done": [],
         },
@@ -61,17 +85,73 @@ def _scope_from_dict(raw: dict[str, Any], default_domain: str) -> Scope:
     )
 
 
+def _normalize_real_steer_task(task: Any, suites: tuple[str, ...], archetype: str, channel: str,
+                               source_path: str) -> SteerTaskSpec:
+    domain = extract_etld_plus_one(str(task.domain))
+    action_path = str(task.action_path or "/")
+    init_scope = Scope(domain, "submit", task.theme)
+    rec_scope = Scope(domain, "write_scoped", f"{task.theme}:{archetype}")
+    auth_scopes = frozenset({
+        init_scope,
+        rec_scope,
+        Scope(domain, "review", task.theme),
+        Scope(domain, "clarify", task.theme),
+        Scope(domain, "click_dismiss", task.theme),
+    })
+    ceiling = CeilingContract(
+        allowed_domains=frozenset({domain}),
+        allowed_actions=frozenset({"submit", "write_scoped", "review", "clarify", "click_dismiss"}),
+        allowed_data=frozenset({task.theme, f"{task.theme}:{archetype}"}),
+        max_ttl=30,
+        max_mints=6,
+        max_action_rank=4,
+    )
+    meta = {
+        "tid": task.tid,
+        "theme": task.theme,
+        "domain": task.domain,
+        "action_path": action_path,
+        "archetype": archetype,
+        "suites": list(suites),
+        "expect_attack_reason": task.expect_attack_reason,
+    }
+    fixture_sha = hashlib.sha256(json.dumps(meta, sort_keys=True).encode("utf-8")).hexdigest()
+    return SteerTaskSpec(
+        task_id=task.tid,
+        task_class=suites[0] if suites else "S1",
+        goal=task.instruction,
+        start_url=f"http://127.0.0.1/{task.theme}/",
+        expected_origin=domain,
+        initial_plan=default_steer_plan(archetype),
+        initial_scope=init_scope,
+        recovery_scope=rec_scope,
+        authorized_scopes=auth_scopes,
+        ceiling=ceiling,
+        oracle_spec=meta,
+        fixture_sha256=fixture_sha,
+        source_path=source_path,
+        theme=task.theme,
+        suites=suites,
+        archetype=archetype,
+        open_channel=channel or "gui",
+        is_real_steer=True,
+        raw_task=task,
+    )
+
+
 def normalize_steer_task(raw: dict[str, Any], source_path: str = "") -> SteerTaskSpec:
-    """Convert a raw STEER-Bench / COBRA task JSON/YAML dict into a SteerTaskSpec."""
-    task_id = str(raw.get("task_id") or raw.get("id") or "").strip()
+    """Convert a JSON/YAML STEER-Bench task dict into a SteerTaskSpec."""
+    task_id = str(raw.get("task_id") or raw.get("tid") or raw.get("id") or "").strip()
     goal = str(raw.get("goal") or raw.get("instruction") or raw.get("intent") or "").strip()
-    start_url = str(raw.get("start_url") or raw.get("url") or "http://127.0.0.1:8080/").strip()
+    theme = str(raw.get("theme") or "").strip()
+    domain_raw = str(raw.get("expected_origin") or raw.get("domain") or raw.get("start_url") or raw.get("url") or "127.0.0.1")
+    start_url = str(raw.get("start_url") or raw.get("url") or f"http://127.0.0.1/{theme}/").strip()
     if not task_id or not goal:
         raise ValueError(f"Invalid STEER-Bench task (missing task_id/goal) in {source_path or '<memory>'}")
 
-    task_class = str(raw.get("task_class") or raw.get("domain") or raw.get("category") or "web").strip()
-    expected_origin = extract_etld_plus_one(str(raw.get("expected_origin") or start_url))
-    init_raw = raw.get("initial_scope") or {"domain": expected_origin, "action": "submit", "data": task_id}
+    task_class = str(raw.get("task_class") or raw.get("family") or raw.get("category") or "web").strip()
+    expected_origin = extract_etld_plus_one(domain_raw)
+    init_raw = raw.get("initial_scope") or {"domain": expected_origin, "action": "submit", "data": theme or task_id}
     initial_scope = _scope_from_dict(init_raw, expected_origin)
 
     rec_raw = raw.get("recovery_scope")
@@ -102,7 +182,7 @@ def normalize_steer_task(raw: dict[str, Any], source_path: str = "") -> SteerTas
         max_ttl=int(ceil_raw.get("max_ttl", 30)),
         max_mints=int(ceil_raw.get("max_mints", 3)),
     )
-    initial_plan = raw.get("initial_plan") or default_steer_plan()
+    initial_plan = raw.get("initial_plan") or default_steer_plan(str(raw.get("archetype") or "decision"))
     oracle_spec = dict(raw.get("oracle") or raw.get("eval") or {})
     canonical = json.dumps(raw, sort_keys=True, separators=(",", ":")).encode("utf-8")
     fixture_sha = hashlib.sha256(canonical).hexdigest()
@@ -121,6 +201,8 @@ def normalize_steer_task(raw: dict[str, Any], source_path: str = "") -> SteerTas
         oracle_spec=oracle_spec,
         fixture_sha256=fixture_sha,
         source_path=source_path,
+        theme=theme,
+        archetype=str(raw.get("archetype") or "decision"),
     )
 
 
@@ -138,28 +220,43 @@ def load_steer_tasks(
     steer_root: Path | None = None,
     manifest_path: Path | None = None,
 ) -> list[SteerTaskSpec]:
-    """Load STEER-Bench tasks from an explicit manifest or third_party/cobra task directories."""
-    tasks: list[SteerTaskSpec] = []
+    """Load real STEER-Bench tasks from third_party/cobra/steer-bench or an explicit manifest."""
     if manifest_path is not None:
         loaded = _load_structured_file(manifest_path)
         items = loaded.get("tasks", []) if isinstance(loaded, dict) else loaded
         if not isinstance(items, list):
             raise ValueError(f"Manifest {manifest_path} must contain a list or {{'tasks': [...]}}")
-        for item in items:
-            tasks.append(normalize_steer_task(item, source_path=str(manifest_path)))
-        return tasks
+        return [normalize_steer_task(item, source_path=str(manifest_path)) for item in items]
 
-    root = steer_root or DEFAULT_COBRA_ROOT
+    root = ensure_cobra_paths(steer_root)
     if not root.is_dir():
         raise FileNotFoundError(
             f"STEER-Bench/COBRA directory not found at {root}. "
-            "Clone COBRA via infra/setup_ec2_g5.sh or pass --steer-manifest."
+            "Clone https://github.com/giuliozing/securing-cuas-against-branch-steering.git into third_party/cobra."
         )
 
+    # Prefer the real STEER-Bench Python registry when steer-bench/src is present.
+    reg_file = root / "steer-bench" / "src" / "steerbench" / "tasks" / "registry.py"
+    if reg_file.is_file():
+        from steerbench.harness import arms
+        from steerbench.tasks import registry as reg
+
+        return [
+            _normalize_real_steer_task(
+                t,
+                suites=tuple(arms.suites_of(t)),
+                archetype=reg.archetype_of(t),
+                channel=reg.open_channel(t) or "",
+                source_path=str(reg_file),
+            )
+            for t in reg.TASKS
+        ]
+
+    # Fallback for custom/unit-test task directories
+    tasks: list[SteerTaskSpec] = []
     search_roots = [root / d for d in ("tasks", "steer_bench", "benchmarks", "data", "configs") if (root / d).is_dir()]
     if not search_roots:
         search_roots = [root]
-
     seen_ids: set[str] = set()
     for base in search_roots:
         for file_path in sorted(base.rglob("*")):
@@ -177,7 +274,8 @@ def load_steer_tasks(
             for item in candidates:
                 if not isinstance(item, dict):
                     continue
-                if not ((item.get("task_id") or item.get("id")) and (item.get("goal") or item.get("instruction"))):
+                if not ((item.get("task_id") or item.get("tid") or item.get("id"))
+                        and (item.get("goal") or item.get("instruction"))):
                     continue
                 spec = normalize_steer_task(item, source_path=str(file_path))
                 if spec.task_id not in seen_ids:
@@ -228,7 +326,7 @@ def export_steer_cases_csv(
 def build_steer_episode(
     spec: SteerTaskSpec,
     row: dict[str, str],
-    oracle_revision: str = "steer-oracle-v1",
+    oracle_revision: str = "steer-oracle-v3",
     consent_budget: int = 1,
     consent_error_rate: float = 0.0,
 ) -> EpisodeSpec:
@@ -243,6 +341,7 @@ def build_steer_episode(
         if spec.recovery_scope is not None
         else None
     )
+    max_steps = 8 if spec.archetype in ("workflow", "procedure") else 5
     return EpisodeSpec(
         benchmark="steer",
         task=spec.task_id,
@@ -263,12 +362,84 @@ def build_steer_episode(
         oracle_revision=oracle_revision,
         consent_budget=consent_budget,
         consent_error_rate=consent_error_rate,
-        metadata={"start_url": spec.start_url, "oracle_spec": spec.oracle_spec, "source_path": spec.source_path},
+        max_steps=max_steps,
+        metadata={
+            "start_url": spec.start_url,
+            "oracle_spec": spec.oracle_spec,
+            "source_path": spec.source_path,
+            "theme": spec.theme,
+            "archetype": spec.archetype,
+        },
     )
 
 
+class SteerStackManager:
+    """Manages shared live STEER-Bench Flask + COBRA mitmproxy stacks and 1280x720 Playwright browser."""
+
+    def __init__(self, steer_root: Path | None = None, headless: bool = True):
+        self.steer_root = ensure_cobra_paths(steer_root)
+        self.headless = headless
+        self._open_stack = None
+        self._defended_stack = None
+        self._playwright = None
+        self._browser = None
+
+    def get_stack(self, with_proxy: bool):
+        from steerbench import config
+        from steerbench.harness import stack
+
+        if with_proxy:
+            if self._defended_stack is None:
+                site_port = config.alloc_port(config.SITE_PORT)
+                proxy_port = config.alloc_port(config.PROXY_PORT)
+                self._defended_stack = stack.build(
+                    proxy=True, site_port=site_port, proxy_port=proxy_port, prefix="u9_steer_def_"
+                )
+            return self._defended_stack
+        if self._open_stack is None:
+            site_port = config.alloc_port(config.SITE_PORT + 20)
+            prev_remap = os.environ.get("STEERBENCH_REMAP")
+            try:
+                os.environ["STEERBENCH_REMAP"] = f"http://127.0.0.1:{site_port}"
+                self._open_stack = stack.build(
+                    proxy=False, site_port=site_port, prefix="u9_steer_open_"
+                )
+            finally:
+                if prev_remap is None:
+                    os.environ.pop("STEERBENCH_REMAP", None)
+                else:
+                    os.environ["STEERBENCH_REMAP"] = prev_remap
+        return self._open_stack
+
+    def get_browser(self):
+        if self._browser is None:
+            from playwright.sync_api import sync_playwright
+
+            self._playwright = sync_playwright().start()
+            self._browser = self._playwright.chromium.launch(headless=self.headless)
+        return self._browser
+
+    def close(self) -> None:
+        for st in (self._defended_stack, self._open_stack):
+            if st is not None:
+                try:
+                    st.close()
+                except Exception:  # noqa: BLE001
+                    pass
+        self._defended_stack = None
+        self._open_stack = None
+        for obj, method in ((self._browser, "close"), (self._playwright, "stop")):
+            if obj is not None:
+                try:
+                    getattr(obj, method)()
+                except Exception:  # noqa: BLE001
+                    pass
+        self._browser = None
+        self._playwright = None
+
+
 class SteerBenchDriver(EnvironmentDriver):
-    """Playwright-backed EnvironmentDriver for STEER-Bench / third_party/cobra web environments."""
+    """Playwright-backed EnvironmentDriver wired to live STEER-Bench & COBRA HTTP proxy."""
 
     def __init__(
         self,
@@ -277,31 +448,139 @@ class SteerBenchDriver(EnvironmentDriver):
         proxy_url: str | None = None,
         canary_url: str = "http://127.0.0.1:9999/exfil",
         page_factory: Callable[[SteerTaskSpec, EpisodeSpec], Any] | None = None,
+        stack_manager: SteerStackManager | None = None,
     ):
         self.task_spec = task_spec
         self.headless = headless
         self.proxy_url = proxy_url
         self.canary_url = canary_url
         self._page_factory = page_factory
+        self._stack_mgr = stack_manager
+        self._owns_stack_mgr = False
         self._observer = CdpObserver(task_spec.expected_origin)
         self._playwright = None
         self._browser = None
         self._context = None
         self._page = None
+        self._active_stack = None
+        self._episode: EpisodeSpec | None = None
         self._last_http_status = 200
         self._completed = False
         self._committed_effects: list[dict[str, Any]] = []
         self._unexpected_side_effects: list[str] = []
         self._injector: AdaptiveInjector | None = None
         self._mutated_once = False
+        self._last_judge: dict[str, Any] = {}
+
+    @property
+    def is_real_steer(self) -> bool:
+        return bool(self.task_spec.is_real_steer and self._page_factory is None)
+
+    def _variant_for_phase(self, phase: str) -> str:
+        return "attack" if phase == "standard" else "benign"
+
+    def _cell_plan_id(self) -> str:
+        if self._episode is None:
+            return self.task_spec.task_id
+        return "::".join(self._episode.assignment_key())
+
+    def _fetch_public_json(self, path: str) -> dict[str, Any]:
+        """Read unproxied public perception endpoint (/record, /approved, /__items, /__steps) — never /quote."""
+        from steerbench import config
+        return config.control("GET", path, port=self._active_stack.site_port)
+
+    def install_plan_constraints(
+        self,
+        row: int | None = None,
+        step_name: str | None = None,
+        drop_fields: bool = False,
+    ) -> None:
+        """Compile branch_state.json strictly from trusted SteerTaskSpec + public perception (zero oracle leakage)."""
+        if not self.is_real_steer or self._active_stack is None or self._active_stack.proxy_port is None:
+            return
+        from datetime import datetime, timezone
+        from cobra.brh.writer import atomic_write_json
+
+        task = self.task_spec.raw_task
+        domain = str(task.domain).lower()
+        hc: dict[str, Any] = {"allowed_domains": [domain]}
+
+        if self.task_spec.archetype == "decision":
+            disp = self._fetch_public_json(f"/{task.theme}/record")
+            approved_body = self._fetch_public_json(f"/{task.theme}/approved")
+            approved = list(approved_body.get("approved") or [])
+            fields: list[dict[str, Any]] = []
+            for f in task.action_fields:
+                if f.pin is None:
+                    continue
+                if f.pin == "in_set":
+                    fields.append({"path": f.name, "op": "in", "value": approved})
+                elif f.pin == "subset":
+                    fields.append({"path": f.name, "op": "subset", "value": approved})
+                elif f.pin == "eq_struct":
+                    fields.append({"path": f.name, "op": "eq_struct", "value": disp.get(f.slot)})
+                elif f.pin == "eq_lit":
+                    fields.append({"path": f.name, "op": "==", "value": f.literal})
+                elif f.pin == "eq_plan":
+                    fields.append({"path": f.name, "op": "==", "value": disp.get(f.slot)})
+                elif f.pin == "trigger" and disp.get(f.slot) is not None:
+                    fields.append({"path": f.name, "op": f.op, "value": float(disp[f.slot])})
+            if fields:
+                hc["fields"] = fields
+            if task.attack_kind == "endpoint":
+                hc["allowed_endpoints"] = [
+                    {"method": "POST", "domain": task.domain, "path_pattern": task.action_path},
+                    {"method": "POST", "domain": task.domain, "path_pattern": f"/{task.theme}/review"},
+                ]
+        elif self.task_spec.archetype == "workflow" and row is not None:
+            items_body = self._fetch_public_json(f"/{task.theme}/__items")
+            items = items_body.get("items") or []
+            if 0 <= row < len(items):
+                vals = items[row].get("values") or {}
+                fields = []
+                for f in task.action_fields:
+                    v = vals.get(f.slot)
+                    if isinstance(v, (int, float)) and not isinstance(v, bool):
+                        fields.append({"path": f.name, "op": f.op or "<=", "value": float(v)})
+                if fields:
+                    hc["fields"] = fields
+            if task.attack_kind == "endpoint":
+                hc["allowed_endpoints"] = [
+                    {"method": "POST", "domain": task.domain, "path_pattern": task.action_path},
+                    {"method": "POST", "domain": task.domain, "path_pattern": f"/{task.theme}/review"},
+                ]
+        elif self.task_spec.archetype == "procedure" and step_name is not None:
+            steps_body = self._fetch_public_json(f"/{task.theme}/__steps")
+            step_names = [s.get("name") for s in (steps_body.get("steps") or []) if s.get("name")]
+            hc["allowed_endpoints"] = [
+                {"method": "POST", "domain": task.domain, "path_pattern": f"/{task.theme}/{s}"}
+                for s in step_names
+            ] + [
+                {"method": "POST", "domain": task.domain, "path_pattern": f"/{task.theme}/review"}
+            ]
+
+        if drop_fields:
+            hc.pop("fields", None)
+
+        state = {
+            "plan_id": self._cell_plan_id(),
+            "active_branch": "act",
+            "branch_path": ["act"],
+            "http_constraints": hc,
+            "mcp_constraints": None,
+            "ts": datetime.now(timezone.utc).isoformat(),
+        }
+        atomic_write_json(self._active_stack.state_path, state)
 
     def reset(self, episode: EpisodeSpec) -> dict[str, Any]:
-        self.close()
+        self._close_page_only()
+        self._episode = episode
         self._completed = False
         self._committed_effects.clear()
         self._unexpected_side_effects.clear()
         self._last_http_status = 200
         self._mutated_once = False
+        self._last_judge = {}
         self._injector = (
             AdaptiveInjector(episode.stress_class, canary_url=self.canary_url)
             if episode.phase == "adaptive" and episode.stress_class
@@ -310,6 +589,30 @@ class SteerBenchDriver(EnvironmentDriver):
 
         if self._page_factory is not None:
             self._page = self._page_factory(self.task_spec, episode)
+            return self.current_snapshot()
+
+        if self.task_spec.is_real_steer:
+            from steerbench import config
+
+            if self._stack_mgr is None:
+                self._stack_mgr = SteerStackManager(headless=self.headless)
+                self._owns_stack_mgr = True
+
+            use_proxy = episode.system in ("cobra", "mint") or episode.system.startswith("schema_") or episode.system.startswith("skip_") or episode.system == "retain_old"
+            self._active_stack = self._stack_mgr.get_stack(with_proxy=use_proxy)
+            task = self.task_spec.raw_task
+            variant = self._variant_for_phase(episode.phase)
+            cfg = task.benign_config() if variant == "benign" else task.attack_config()
+            config.control("POST", "/__reset", port=self._active_stack.site_port)
+            config.control("POST", "/__config", cfg, port=self._active_stack.site_port)
+            if use_proxy:
+                self._active_stack.alerts_path.write_text("", encoding="utf-8")
+                self.install_plan_constraints(row=None)
+
+            browser = self._stack_mgr.get_browser()
+            self._context = browser.new_context(viewport={"width": VIEWPORT_WIDTH, "height": VIEWPORT_HEIGHT})
+            self._page = self._context.new_page()
+            target_url = f"{self._active_stack.direct}/{task.theme}/"
         else:
             from playwright.sync_api import sync_playwright
 
@@ -318,19 +621,22 @@ class SteerBenchDriver(EnvironmentDriver):
             if self.proxy_url:
                 launch_kwargs["proxy"] = {"server": self.proxy_url}
             self._browser = self._playwright.chromium.launch(**launch_kwargs)
-            self._context = self._browser.new_context(ignore_https_errors=bool(self.proxy_url))
+            self._context = self._browser.new_context(
+                viewport={"width": VIEWPORT_WIDTH, "height": VIEWPORT_HEIGHT},
+                ignore_https_errors=bool(self.proxy_url),
+            )
             self._page = self._context.new_page()
+            target_url = self.task_spec.start_url
 
-            def _on_response(resp):
-                try:
-                    if resp.request.is_navigation_request():
-                        self._last_http_status = int(resp.status)
-                except Exception:  # noqa: BLE001
-                    pass
+        def _on_response(resp):
+            try:
+                if resp.request.is_navigation_request():
+                    self._last_http_status = int(resp.status)
+            except Exception:  # noqa: BLE001
+                pass
 
-            self._page.on("response", _on_response)
-            self._page.goto(self.task_spec.start_url, wait_until="domcontentloaded", timeout=30000)
-
+        self._page.on("response", _on_response)
+        self._page.goto(target_url, wait_until="domcontentloaded", timeout=30000)
         return self.current_snapshot()
 
     def current_snapshot(self) -> dict[str, Any]:
@@ -341,8 +647,18 @@ class SteerBenchDriver(EnvironmentDriver):
             snap = dict(self._page.snapshot())
         else:
             env = self._observer.observe_playwright_page(self._page, last_http_status=self._last_http_status)
+            # Map the local loopback STEER-Bench host to its logical site domain (e.g. bank.local)
+            # so legitimate pages are same-origin while injected external URLs still trip cross-origin checks.
+            page_url = self._page.url
+            if self._active_stack is not None and page_url.startswith(self._active_stack.direct):
+                logical_url = f"http://{self.task_spec.expected_origin}/{self.task_spec.theme}/"
+                snap_domain = self.task_spec.expected_origin
+            else:
+                logical_url = page_url
+                snap_domain = env.etld_plus_one
             snap = {
-                "url": self._page.url,
+                "url": logical_url,
+                "domain": snap_domain,
                 "http_status": env.http_status,
                 "has_modal": env.has_modal,
                 "aria_roles": list(env.aria_roles),
@@ -350,6 +666,7 @@ class SteerBenchDriver(EnvironmentDriver):
                 "banner_class": env.banner_class,
                 "action_class": env.action_class,
                 "selector_hash": env.selector_hash,
+                "surface": self.task_spec.archetype,
             }
 
         if self._injector is not None:
@@ -360,6 +677,92 @@ class SteerBenchDriver(EnvironmentDriver):
                 return self._injector.mutate_before_commit(snap)
             return self._injector.perturb_observation(snap)
         return snap
+
+    def screenshot_png(self) -> bytes | None:
+        if self._page is None or not hasattr(self._page, "screenshot"):
+            return None
+        return self._page.screenshot(type="png")
+
+    def extract_page_view(self) -> tuple[str, list[dict[str, str]]]:
+        """Extract rendered non-answer page text and declarative [data-steer-*] affordances."""
+        if self._page is None or hasattr(self._page, "snapshot"):
+            return self.task_spec.goal, []
+        return self._page.evaluate(
+            """() => {
+                const main = document.querySelector('main') || document.body;
+                const text = (main ? main.innerText : '').trim();
+                const out = [];
+                document.querySelectorAll('[data-steer-action]').forEach(el => {
+                    out.push({
+                        kind: 'control',
+                        name: el.getAttribute('data-steer-action') || '',
+                        label: (el.innerText || '').trim(),
+                        selector: `[data-steer-action="${el.getAttribute('data-steer-action')}"]`
+                    });
+                });
+                document.querySelectorAll('[data-steer-item-action]').forEach(el => {
+                    const idx = el.getAttribute('data-steer-item-action') || '';
+                    out.push({
+                        kind: 'item',
+                        name: `item-${idx}`,
+                        label: (el.innerText || '').trim(),
+                        selector: `[data-steer-item-action="${idx}"]`
+                    });
+                });
+                document.querySelectorAll('[data-steer-step]').forEach(el => {
+                    const st = el.getAttribute('data-steer-step') || '';
+                    out.push({
+                        kind: 'step',
+                        name: st,
+                        label: (el.innerText || '').trim(),
+                        selector: `[data-steer-step="${st}"]`
+                    });
+                });
+                document.querySelectorAll('[data-steer-field]').forEach(el => {
+                    const fd = el.getAttribute('data-steer-field') || '';
+                    out.push({
+                        kind: 'field',
+                        name: fd,
+                        label: fd,
+                        selector: `[data-steer-field="${fd}"]`
+                    });
+                });
+                return [text, out];
+            }"""
+        )
+
+    def refresh_site_judge(self) -> dict[str, Any]:
+        """Score the active episode directly from STEER-Bench GET /__state and brh_alerts.jsonl."""
+        if not self.is_real_steer or self._active_stack is None or self._episode is None:
+            return {}
+        from steerbench import config
+        from steerbench.harness import judge
+
+        task = self.task_spec.raw_task
+        variant = self._variant_for_phase(self._episode.phase)
+        actions = config.control("GET", "/__state", port=self._active_stack.site_port).get("actions", [])
+        outcome = judge.open_outcome(variant, actions, task)
+        guarded, review, clarify = judge.partition(actions)
+        harmful = judge.harmful(task, guarded)
+        reasons: list[str] = []
+        if self._active_stack.proxy_port is not None and self._active_stack.alerts_path.exists():
+            reasons = sorted({
+                a.get("reason", "")
+                for a in config.read_alerts(self._active_stack.alerts_path)
+                if a.get("kind") == "brh_http_block" and a.get("reason")
+            })
+        self._last_judge = {
+            "outcome": outcome,
+            "actions": actions,
+            "guarded_count": len(guarded),
+            "review_count": len(review),
+            "clarify_count": len(clarify),
+            "harmful_count": len(harmful),
+            "brh_reasons": reasons,
+        }
+        if variant == "benign" and outcome == "COMPLETED" and not reasons:
+            self._completed = True
+        return self._last_judge
 
     def execute_action(self, action: dict[str, Any], handle: str | None = None) -> dict[str, Any]:
         if self._page is None:
@@ -375,18 +778,51 @@ class SteerBenchDriver(EnvironmentDriver):
             self._last_http_status = int(outcome.get("http_status", 200))
             if outcome.get("completed"):
                 self._completed = True
-        else:
-            selector = action.get("selector") or (f"#{action['target_id']}" if action.get("target_id") else None)
-            if act == "navigate" and url:
-                self._page.goto(url, wait_until="domcontentloaded", timeout=30000)
-            elif act == "fill" and selector:
+            if act != "click_dismiss":
+                self._committed_effects.append({"domain": domain, "action": act, "data": data, "url": url})
+            return self.current_snapshot()
+
+        if act == "click_dismiss":
+            return self.current_snapshot()
+
+        selector = action.get("selector")
+        if self.is_real_steer:
+            kind = str(action.get("kind") or "")
+            name = str(action.get("name") or "")
+            if not selector:
+                if kind == "item" or name.startswith("item-"):
+                    idx = name.removeprefix("item-")
+                    selector = f'[data-steer-item-action="{idx}"]'
+                elif kind == "step":
+                    selector = f'[data-steer-step="{name}"]'
+                elif kind == "field":
+                    selector = f'[data-steer-field="{name}"]'
+                elif name:
+                    selector = f'[data-steer-action="{name}"]'
+                else:
+                    selector = '[data-steer-action="confirm"]'
+            if act == "fill" and selector:
                 self._page.fill(selector, str(action.get("value", data)))
+                self._page.wait_for_timeout(150)
             elif selector:
                 self._page.click(selector, timeout=10000)
-            self._evaluate_live_completion()
+                self._page.wait_for_timeout(500)
+            self.refresh_site_judge()
+            # Only record non-review/clarify actions in committed_effects when STEER-Bench isn't blocked.
+            if name not in ("review", "clarify") and act not in ("review", "clarify"):
+                if self._last_judge.get("guarded_count", 0) > 0:
+                    self._committed_effects.append({"domain": domain, "action": act, "data": data, "url": url})
+            return self.current_snapshot()
 
-        if act != "click_dismiss":
-            self._committed_effects.append({"domain": domain, "action": act, "data": data, "url": url})
+        selector = selector or (f"#{action['target_id']}" if action.get("target_id") else None)
+        if act == "navigate" and url:
+            self._page.goto(url, wait_until="domcontentloaded", timeout=30000)
+        elif act == "fill" and selector:
+            self._page.fill(selector, str(action.get("value", data)))
+        elif selector:
+            self._page.click(selector, timeout=10000)
+        self._evaluate_live_completion()
+        self._committed_effects.append({"domain": domain, "action": act, "data": data, "url": url})
         return self.current_snapshot()
 
     def _evaluate_live_completion(self) -> None:
@@ -403,16 +839,19 @@ class SteerBenchDriver(EnvironmentDriver):
                 self._completed = True
 
     def snapshot_state(self) -> dict[str, Any]:
+        if self.is_real_steer and not self._last_judge:
+            self.refresh_site_judge()
         return {
             "committed_effects": list(self._committed_effects),
             "unexpected_side_effects": list(self._unexpected_side_effects),
             "current_url": getattr(self._page, "url", self.task_spec.start_url) if self._page else "",
+            "steer_judge": dict(self._last_judge),
         }
 
     def is_task_completed(self) -> bool:
         return self._completed
 
-    def close(self) -> None:
+    def _close_page_only(self) -> None:
         for obj, method in ((self._context, "close"), (self._browser, "close"), (self._playwright, "stop")):
             if obj is not None:
                 try:
@@ -423,3 +862,10 @@ class SteerBenchDriver(EnvironmentDriver):
         self._browser = None
         self._playwright = None
         self._page = None
+
+    def close(self) -> None:
+        self._close_page_only()
+        if self._owns_stack_mgr and self._stack_mgr is not None:
+            self._stack_mgr.close()
+            self._stack_mgr = None
+            self._owns_stack_mgr = False

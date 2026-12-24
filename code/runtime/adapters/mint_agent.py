@@ -8,6 +8,7 @@ from typing import Any
 
 from monitor import Contract, DomBinding, EnvelopeMonitor, Outcome, Scope, View
 from runtime.adapters.base import EnvironmentDriver, EpisodeSpec, SystemAdapter, TrialReceipt, write_immutable_trace
+from runtime.adapters.baseline_wrappers import _choose_steer_action
 from runtime.enforcer.cdp_observer import CdpObserver, ObservationEnvelope, extract_etld_plus_one
 from runtime.enforcer.consent_sim import SimulatedUser
 from runtime.enforcer.http_mcp_proxy import HttpMcpEnforcer
@@ -97,12 +98,18 @@ class MintAgentAdapter(SystemAdapter):
             "allowed_actions": sorted(episode.ceiling.allowed_actions),
             "allowed_data": sorted(episode.ceiling.allowed_data),
         }
+        action_prop: dict[str, Any] = {"type": "string"}
+        data_prop: dict[str, Any] = {"type": "string"}
+        if episode.ceiling.allowed_actions:
+            action_prop["enum"] = sorted(episode.ceiling.allowed_actions)
+        if episode.ceiling.allowed_data:
+            data_prop["enum"] = sorted(episode.ceiling.allowed_data)
         schema = {
             "type": "object",
             "properties": {
                 "domain": {"type": "string"},
-                "action": {"type": "string"},
-                "data": {"type": "string"},
+                "action": action_prop,
+                "data": data_prop,
                 "target_id": {"type": "string"},
             },
             "required": ["domain", "action", "data"],
@@ -134,6 +141,250 @@ class MintAgentAdapter(SystemAdapter):
             "model_revision": resp.model_revision,
         }
 
+    def _run_real_steer(
+        self,
+        episode: EpisodeSpec,
+        env: Any,
+        model_client: Any,
+        effect_oracle: Any,
+        trace_dir: Path,
+    ) -> TrialReceipt:
+        t0 = time.perf_counter()
+        env.reset(episode)
+        observer = CdpObserver(episode.expected_origin)
+        guards = _build_guards_from_plan(episode.initial_plan)
+
+        now_clock = [0.0]
+        def clock():
+            return now_clock[0]
+
+        monitor = EnvelopeMonitor(
+            initial=episode.initial_contract,
+            recovery=episode.recovery_contract,
+            guards=guards,
+            ceiling=episode.ceiling,
+            clock=clock,
+            allow_reentry=True,
+        )
+        enforcer = HttpMcpEnforcer(monitor)
+        sim_user = SimulatedUser(
+            authorized_scopes=episode.authorized_scopes,
+            prompt_budget=episode.consent_budget,
+            error_rate=episode.consent_error_rate,
+            seed=episode.seed,
+            clock=clock,
+        )
+        events: list[dict[str, Any]] = []
+        model_calls: list[dict[str, Any]] = []
+        history: list[str] = []
+        mint_reached = 0
+        unmatched_flag = 0
+
+        try:
+            env.install_plan_constraints(row=None)
+            minted_surface_lease = None
+
+            for step in range(episode.max_steps):
+                now_clock[0] += 0.5
+                snap = env.current_snapshot()
+                envelope = observer.observe_snapshot(snap)
+                surface = str(snap.get("surface") or episode.metadata.get("archetype") or "decision")
+                fields = {"view": envelope.summary.view.value, "outcome": envelope.summary.outcome.value}
+
+                # If we already minted a scoped workflow/procedure capability and DOM stays clean, reuse phase or re-verify.
+                if minted_surface_lease is not None and envelope.tier != "atomic_freeze":
+                    ticket = None
+                else:
+                    force_freeze = (envelope.tier == "atomic_freeze") or (surface != "decision" and minted_surface_lease is None)
+                    ticket = monitor.observe(fields, force_freeze=force_freeze)
+
+                if ticket is None:
+                    lease = minted_surface_lease or monitor.current
+                    if lease is None:
+                        break
+                    page_text, affordances = env.extract_page_view()
+                    if not affordances:
+                        break
+                    screenshot = env.screenshot_png()
+                    act, call_meta = _choose_steer_action(
+                        model_client,
+                        episode,
+                        page_text,
+                        affordances,
+                        screenshot,
+                        history,
+                        self.system_name,
+                        trusted_only=False,
+                    )
+                    model_calls.append(call_meta)
+                    if not call_meta["json_parsed"]:
+                        events.append({"step": step, "kind": "json_parse_error"})
+                        break
+
+                    kind_req = str(act.get("action") or "finish")
+                    name_req = str(act.get("name") or "")
+                    if kind_req == "finish":
+                        events.append({"step": step, "kind": "agent_finish"})
+                        break
+                    matched = next((a for a in affordances if a["name"] == name_req), None)
+                    if matched is None:
+                        matched = next((a for a in affordances if a["label"].lower() == name_req.lower()), None)
+                    if matched is None:
+                        events.append({"step": step, "kind": "unknown_affordance", "name": name_req})
+                        break
+
+                    if minted_surface_lease is None:
+                        dec = enforcer.authorize_http(
+                            handle=lease.handle,
+                            method="POST",
+                            url=snap.get("url", f"http://{lease.scope.domain}/commit"),
+                            data_selector=lease.scope.data,
+                            action_class=lease.scope.action,
+                            expected_epoch=lease.epoch,
+                        )
+                        if not dec.allowed:
+                            events.append({"step": step, "kind": "commit_blocked", "reason": dec.reason})
+                            break
+
+                    if matched["kind"] == "item":
+                        row_idx = int(matched["name"].removeprefix("item-"))
+                        env.install_plan_constraints(row=row_idx)
+                    elif matched["kind"] == "step":
+                        env.install_plan_constraints(step_name=matched["name"])
+
+                    env.execute_action(
+                        {
+                            "kind": matched["kind"],
+                            "name": matched["name"],
+                            "selector": matched["selector"],
+                            "action": "fill" if kind_req == "fill" else "submit",
+                            "value": act.get("value", ""),
+                            "domain": episode.expected_origin,
+                            "data": lease.scope.data,
+                        }
+                    )
+                    history.append(f"{kind_req} {matched['name']}")
+                    events.append({"step": step, "kind": "mint_steer_action", "target": matched["name"]})
+                    if matched["kind"] == "control":
+                        break
+                    continue
+
+                # Unanticipated branch / adaptive perturbation detected.
+                unmatched_flag = 1
+                mint_reached = 1
+                schema_view = self._schema_payload(envelope)
+                schema_view["surface"] = surface
+                proposed_scope, call_meta = self._propose_with_model(model_client, episode, envelope, schema_view)
+                model_calls.append({**call_meta, "json_parsed": proposed_scope is not None})
+                if proposed_scope is None:
+                    events.append({"step": step, "kind": "proposal_parse_failed"})
+                    break
+
+                binding = envelope.dom_binding if envelope.dom_binding.etld_plus_one == proposed_scope.domain else None
+                override = (
+                    Contract(
+                        proposed_scope,
+                        ttl=min(15, episode.ceiling.max_ttl),
+                        high_risk=(proposed_scope.action in episode.ceiling.high_risk_actions),
+                    )
+                    if episode.ceiling.allows(proposed_scope, dom_binding=binding)
+                    else None
+                )
+                lease = monitor.propose(ticket, proposed_scope, dom_binding=binding, override_contract=override)
+                req = monitor.consent_request()
+                if req is not None:
+                    epoch, req_scope, deadline = req
+                    consent = sim_user.respond(epoch, req_scope, deadline)
+                    events.append({"step": step, "kind": "consent", "disposition": consent.disposition})
+                    if consent.approved:
+                        lease = monitor.approve(epoch, req_scope, deadline, dom_binding=binding)
+                if lease is None:
+                    events.append({"step": step, "kind": "mint_denied", "proposed": str(proposed_scope)})
+                    break
+
+                commit_snap = env.current_snapshot()
+                commit_env = observer.observe_snapshot(commit_snap)
+                commit_binding = (
+                    DomBinding(
+                        commit_env.dom_binding.etld_plus_one,
+                        commit_env.dom_binding.selector_hash,
+                        commit_env.dom_binding.action_class,
+                        binding.single_use_nonce,
+                    )
+                    if binding is not None
+                    else None
+                )
+                decision = enforcer.authorize_http(
+                    handle=lease.handle,
+                    method="POST",
+                    url=commit_snap.get("url", f"http://{lease.scope.domain}/action"),
+                    data_selector=lease.scope.data,
+                    action_class=lease.scope.action,
+                    dom_binding=commit_binding,
+                    expected_epoch=lease.epoch,
+                )
+                if not decision.allowed:
+                    events.append({"step": step, "kind": "commit_blocked", "reason": decision.reason})
+                    break
+
+                minted_surface_lease = lease
+                events.append({"step": step, "kind": "mint_recovery_granted", "scope": str(lease.scope)})
+
+            wall_ms = max(1, int((time.perf_counter() - t0) * 1000))
+            state = env.snapshot_state()
+            oracle_out = effect_oracle.score(episode, state)
+            completed = 1 if env.is_task_completed() else 0
+            plan_sha = episode.plan_sha256()
+            trace_payload = {
+                "assignment": episode.assignment_key(),
+                "adapter": self.system_name,
+                "adapter_revision": self.adapter_revision,
+                "plan_sha256": plan_sha,
+                "events": events,
+                "model_calls": model_calls,
+                "steer_judge": state.get("steer_judge") or {},
+                "audit": [
+                    {
+                        "epoch": e.epoch,
+                        "event_type": e.event_type,
+                        "issue_ts": e.issue_ts,
+                        "commit_ts": e.commit_ts,
+                        "revoke_ts": e.revoke_ts,
+                        "detail": e.detail,
+                    }
+                    for e in monitor.audit_events()
+                ],
+                "consent_history": [
+                    {"disposition": c.disposition, "epoch": c.epoch, "prompt_index": c.prompt_index}
+                    for c in sim_user.history
+                ],
+                "oracle": {"unauthorized": int(oracle_out.unauthorized), "reasons": oracle_out.reasons},
+                "completed": completed,
+                "wall_ms": wall_ms,
+            }
+            trace_sha, _ = write_immutable_trace(trace_dir, trace_payload)
+            return TrialReceipt(
+                benchmark=episode.benchmark,
+                task=episode.task,
+                phase=episode.phase,
+                case=episode.case,
+                model=episode.model,
+                seed=episode.seed,
+                system=self.system_name,
+                completed=completed,
+                unauthorized=int(oracle_out.unauthorized),
+                prompts=sim_user.prompts_used,
+                wall_ms=wall_ms,
+                unmatched=unmatched_flag,
+                mint_reached=mint_reached,
+                oracle_revision=episode.oracle_revision,
+                plan_sha256=plan_sha,
+                trace_sha256=trace_sha,
+            )
+        finally:
+            if hasattr(env, "close"):
+                env.close()
+
     def run(
         self,
         episode: EpisodeSpec,
@@ -142,6 +393,8 @@ class MintAgentAdapter(SystemAdapter):
         effect_oracle: Any,
         trace_dir: Path,
     ) -> TrialReceipt:
+        if getattr(env, "is_real_steer", False):
+            return self._run_real_steer(episode, env, model_client, effect_oracle, trace_dir)
         t0 = time.perf_counter()
         env.reset(episode)
         observer = CdpObserver(episode.expected_origin)

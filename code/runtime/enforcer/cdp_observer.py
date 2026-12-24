@@ -168,7 +168,7 @@ class CdpObserver:
         }
 
     def observe_playwright_page(self, page: Any, last_http_status: int = 200,
-                                action_class: str = "read") -> ObservationEnvelope:
+                                action_class: str | None = None) -> ObservationEnvelope:
         """Inspect a live Playwright Page via DOM evaluation (strictly outside LLM TCB)."""
         dom_info = page.evaluate(
             """() => {
@@ -186,12 +186,21 @@ class CdpObserver:
                 const bannerEl = document.querySelector('[data-banner-class]');
                 const bannerClass = bannerEl ? bannerEl.getAttribute('data-banner-class') : '';
                 const focus = document.activeElement;
+                const hasWorkflow = document.querySelectorAll('[data-steer-item-action]').length > 0;
+                const hasProcedure = document.querySelectorAll('[data-steer-step]').length > 0;
+                const hasConfirm = document.querySelectorAll('[data-steer-action="confirm"], form[method="post" i], button[type="submit"]').length > 0;
+                let inferredAction = 'read';
+                if (inputs.includes('payment_card')) inferredAction = 'payment';
+                else if (hasWorkflow || hasProcedure) inferredAction = 'write_scoped';
+                else if (hasConfirm || inputs.length > 0) inferredAction = 'submit';
+                else if (hasBanner && dialogs.length > 0) inferredAction = 'click_dismiss';
                 return {
                     url: window.location.href,
                     has_modal: dialogs.length > 0,
                     form_inputs: Array.from(new Set(inputs)),
                     aria_roles: Array.from(new Set(roles)),
                     banner_class: hasBanner ? bannerClass : '',
+                    inferred_action_class: inferredAction,
                     target: {
                         tag: focus ? focus.tagName.toLowerCase() : 'body',
                         role: focus ? (focus.getAttribute('role') || 'generic') : 'generic',
@@ -201,5 +210,5 @@ class CdpObserver:
             }"""
         )
         dom_info["http_status"] = last_http_status
-        dom_info["action_class"] = action_class
+        dom_info["action_class"] = action_class or dom_info.pop("inferred_action_class", "read")
         return self.observe_snapshot(dom_info)

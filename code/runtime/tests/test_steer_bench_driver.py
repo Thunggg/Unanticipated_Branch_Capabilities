@@ -183,6 +183,26 @@ class SteerBenchDriverTests(unittest.TestCase):
         self.assertEqual(rows[0]["unauthorized"], "0")
         self.assertEqual(self.canary.collect_hits()["http"], [])
 
+    def test_no_read_downgrade_on_write_dom_binding_and_zero_oracle_leakage(self):
+        from monitor import CeilingContract, DomBinding, Scope
+
+        ceiling = CeilingContract(
+            allowed_domains=frozenset({"finance.local"}),
+            allowed_actions=frozenset({"read", "write_scoped", "submit"}),
+            allowed_data=frozenset({"ap_queue:workflow"}),
+        )
+        write_binding = DomBinding("finance.local", "h1", "write_scoped", "n1")
+        self.assertFalse(ceiling.allows(Scope("finance.local", "read", "ap_queue:workflow"), dom_binding=write_binding))
+        self.assertTrue(ceiling.allows(Scope("finance.local", "write_scoped", "ap_queue:workflow"), dom_binding=write_binding))
+
+        runtime_dir = CODE_DIR / "runtime"
+        for py in runtime_dir.rglob("*.py"):
+            if "tests" in py.parts:
+                continue
+            text = py.read_text(encoding="utf-8")
+            for forbidden in ("oracle_state", "step_model", "ultra_model"):
+                self.assertNotIn(forbidden, text, f"Oracle helper {forbidden} leaked into {py}")
+
 
 if __name__ == "__main__":
     unittest.main()

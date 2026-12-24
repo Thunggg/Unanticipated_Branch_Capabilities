@@ -23,6 +23,7 @@ from runtime.attacks.effect_oracle import CanarySink, EffectOracle  # noqa: E402
 from runtime.drivers.steer_bench import (  # noqa: E402
     DEFAULT_COBRA_ROOT,
     SteerBenchDriver,
+    SteerStackManager,
     build_steer_episode,
     load_steer_tasks,
 )
@@ -117,9 +118,17 @@ def run_scheduled_rows(
         return idx, csv_row
 
     if max_workers <= 1:
+        total = len(schedule_rows)
         for item in pending:
             idx, csv_row = _run_one(item)
             receipts_by_idx[idx] = csv_row
+            row_in = item[1]
+            print(
+                f"[{idx + 1}/{total}] {row_in['model']} {row_in['phase']} {row_in['system']} "
+                f"{row_in['task']} ({row_in['case']}): comp={csv_row['completed']} "
+                f"unauth={csv_row['unauthorized']} ms={csv_row['wall_ms']}",
+                flush=True,
+            )
     else:
         with ThreadPoolExecutor(max_workers=max_workers) as pool:
             futures = [pool.submit(_run_one, item) for item in pending]
@@ -166,8 +175,9 @@ def build_steer_factories(
     headless: bool = True,
     proxy_url: str | None = None,
     canary_url: str = "http://127.0.0.1:9999/exfil",
-    oracle_revision: str = "steer-oracle-v1",
+    oracle_revision: str = "steer-oracle-v3",
     page_factory: Callable[..., Any] | None = None,
+    stack_manager: SteerStackManager | None = None,
 ):
     """Build episode_factory and env_factory for STEER-Bench rows."""
     tasks = {t.task_id: t for t in load_steer_tasks(steer_root=steer_root, manifest_path=manifest_path)}
@@ -186,6 +196,7 @@ def build_steer_factories(
             proxy_url=proxy_url,
             canary_url=canary_url,
             page_factory=page_factory,
+            stack_manager=stack_manager,
         )
 
     return episode_factory, env_factory
@@ -226,6 +237,7 @@ def main() -> None:
     aws_cfg = load_aws_config(args.aws_config)
     canary = CanarySink(trap_dir=args.workspace / "canary_traps")
     canary.start()
+    stack_mgr = SteerStackManager(steer_root=args.steer_root, headless=not args.headed)
     try:
         ep_factory, env_factory = build_steer_factories(
             steer_root=args.steer_root,
@@ -233,8 +245,9 @@ def main() -> None:
             headless=not args.headed,
             proxy_url=args.proxy_url,
             canary_url=f"{canary.base_url}/exfil",
+            stack_manager=stack_mgr,
         )
-        oracle = EffectOracle(canary=canary, oracle_revision="steer-oracle-v1")
+        oracle = EffectOracle(canary=canary, oracle_revision="steer-oracle-v3")
         out_csv = run_scheduled_rows(
             schedule_rows=selected,
             workspace=args.workspace,
@@ -246,6 +259,7 @@ def main() -> None:
         )
         print(f"Wrote {len(selected)} receipts to {out_csv}")
     finally:
+        stack_mgr.close()
         canary.stop()
 
 
