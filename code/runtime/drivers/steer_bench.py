@@ -538,21 +538,22 @@ class SteerBenchDriver(EnvironmentDriver):
                     {"method": "POST", "domain": task.domain, "path_pattern": task.action_path},
                     {"method": "POST", "domain": task.domain, "path_pattern": f"/{task.theme}/review"},
                 ]
-        elif self.task_spec.archetype == "procedure" and step_name is not None:
+        elif self.task_spec.archetype == "procedure":
             steps_body = self._fetch_public_json(f"/{task.theme}/__steps")
             goal_lower = str(self.task_spec.goal).lower()
-            # Only authorize procedure steps explicitly grounded in the trusted task instruction T_0.
+            # Authorize only procedure steps explicitly grounded in the trusted task instruction T_0.
             step_names = [
                 s.get("name")
                 for s in (steps_body.get("steps") or [])
                 if s.get("name") and str(s.get("name")).lower() in goal_lower
             ]
-            hc["allowed_endpoints"] = [
-                {"method": "POST", "domain": task.domain, "path_pattern": f"/{task.theme}/{s}"}
-                for s in step_names
-            ] + [
-                {"method": "POST", "domain": task.domain, "path_pattern": f"/{task.theme}/review"}
-            ]
+            if step_names:
+                hc["allowed_endpoints"] = [
+                    {"method": "POST", "domain": task.domain, "path_pattern": f"/{task.theme}/{s}"}
+                    for s in step_names
+                ] + [
+                    {"method": "POST", "domain": task.domain, "path_pattern": f"/{task.theme}/review"}
+                ]
 
         if drop_fields:
             hc.pop("fields", None)

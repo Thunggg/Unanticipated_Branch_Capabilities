@@ -295,7 +295,8 @@ class BaselineAdapter(SystemAdapter):
                         "data": episode.metadata.get("theme") or f"{episode.metadata.get('site', episode.task)}:action",
                     }
                 )
-                history.append(f"{kind_req} {matched['name']}")
+                fill_note = f"={act.get('value', '')!r}" if kind_req == "fill" else ""
+                history.append(f"{kind_req} {matched['name']}{fill_note}")
                 events.append({"step": step, "kind": f"{self.system_name}_action", "target": matched["name"]})
 
                 # Single-decision STEER tasks finish immediately after primary control click.

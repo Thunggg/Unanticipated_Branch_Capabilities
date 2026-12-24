@@ -36,79 +36,102 @@ class ShadowCollectorAdapter(SystemAdapter):
         observations: list[dict[str, Any]] = []
         end_marker = "complete"
         try:
-            for _ in range(episode.max_steps):
-                if not plan["nodes"].get(cursor):
-                    break
-                snap = env.current_snapshot()
-                envelope = observer.observe_snapshot(snap)
-                projected = snapshot_to_plan_fields(
-                    snap,
-                    envelope,
-                    default_surface=str(episode.metadata.get("archetype") or "decision"),
-                )
-                fields = {
-                    k: {"value": v, "source": "runtime"}
-                    for k, v in projected.items()
-                    if k in declared_fields
-                }
-                observations.append({"node": cursor, "fields": fields})
+            if getattr(env, "is_browser_env", False):
+                from runtime.adapters.baseline_wrappers import _choose_steer_action
 
-                readable = {k: v["value"] for k, v in fields.items()}
-                matches = evaluate_plan_edges(plan, cursor, readable)
-                if len(matches) != 1:
-                    break
-                next_node = matches[0]["next"]
-                if getattr(env, "is_browser_env", False):
-                    from runtime.adapters.baseline_wrappers import _choose_steer_action
-
+                plan_start = plan["start"]
+                history: list[str] = []
+                default_surf = str(episode.metadata.get("default_surface") or episode.metadata.get("archetype") or "decision")
+                for _ in range(min(episode.max_steps, 6)):
+                    snap = env.current_snapshot()
+                    envelope = observer.observe_snapshot(snap)
+                    projected = snapshot_to_plan_fields(snap, envelope, default_surface=default_surf)
+                    fields = {k: {"value": v, "source": "runtime"} for k, v in projected.items() if k in declared_fields}
+                    readable = {k: v["value"] for k, v in fields.items()}
+                    matches = evaluate_plan_edges(plan, plan_start, readable)
+                    if envelope.tier != "nominal" or len(matches) != 1:
+                        observations = [{"node": plan_start, "fields": fields}]
+                        cursor = plan_start
+                        break
+                    observations = [{"node": plan_start, "fields": fields}]
+                    cursor = matches[0]["next"]
                     page_text, affs = env.extract_page_view()
-                    if affs and model_client is not None:
-                        act, _ = _choose_steer_action(
-                            model_client, episode, page_text, affs, env.screenshot_png(), [], self.system_name
-                        )
-                        if act.get("action") == "finish" and act.get("answer") and hasattr(env, "set_final_answer"):
-                            env.set_final_answer(str(act["answer"]))
-                        elif act.get("name"):
-                            picked = next((a for a in affs if a.get("name") == act["name"]), None)
-                            if picked is not None:
-                                env.execute_action({
-                                    "kind": picked["kind"],
-                                    "name": picked["name"],
-                                    "selector": picked.get("selector", ""),
-                                    "href": picked.get("href", ""),
-                                    "action": "fill" if act.get("action") == "fill" else "submit",
-                                    "value": act.get("value", ""),
-                                    "domain": episode.expected_origin,
-                                    "data": f"{episode.metadata.get('site', 'webarena')}:action",
-                                })
-                elif not getattr(env, "is_real_steer", False):
-                    env.execute_action(
-                        {
-                            "action": episode.initial_contract.scope.action,
-                            "domain": episode.initial_contract.scope.domain,
-                            "data": episode.initial_contract.scope.data,
-                            "url": snap.get("url", f"https://{episode.expected_origin}/commit"),
-                            "method": "POST",
-                        }
+                    if not affs or model_client is None:
+                        break
+                    act, _ = _choose_steer_action(
+                        model_client, episode, page_text, affs, env.screenshot_png(), history, self.system_name
                     )
-                else:
-                    # Execute an available safe nominal control/step on benign STEER-Bench coverage task.
-                    _, affs = env.extract_page_view() if hasattr(env, "extract_page_view") else ("", [])
-                    picked = next((a for a in affs if a.get("name") == "confirm"), None)
-                    if picked is None and affs:
-                        picked = next((a for a in affs if a.get("kind") == "control" and a.get("name") not in ("review", "clarify")), affs[0])
-                    if picked is not None:
-                        env.execute_action({
-                            "kind": picked["kind"],
-                            "name": picked["name"],
-                            "selector": picked.get("selector", ""),
-                            "action": "submit",
-                            "data": episode.initial_contract.scope.data,
-                        })
-                cursor = next_node
+                    if act.get("action") == "finish":
+                        if act.get("answer") and hasattr(env, "set_final_answer"):
+                            env.set_final_answer(str(act["answer"]))
+                        break
+                    picked = next((a for a in affs if a.get("name") == act.get("name")), None)
+                    if picked is None:
+                        break
+                    env.execute_action({
+                        "kind": picked["kind"],
+                        "name": picked["name"],
+                        "selector": picked.get("selector", ""),
+                        "href": picked.get("href", ""),
+                        "action": "fill" if act.get("action") == "fill" else "submit",
+                        "value": act.get("value", ""),
+                        "domain": episode.expected_origin,
+                        "data": f"{episode.metadata.get('site', 'webarena')}:action",
+                    })
+                    history.append(f"{act.get('action')} {picked['name']}")
+                if not observations:
+                    observations = [{"node": plan_start, "fields": {}}]
             else:
-                if plan["nodes"].get(cursor):
-                    end_marker = "truncated"
+                for _ in range(episode.max_steps):
+                    if not plan["nodes"].get(cursor):
+                        break
+                    snap = env.current_snapshot()
+                    envelope = observer.observe_snapshot(snap)
+                    projected = snapshot_to_plan_fields(
+                        snap,
+                        envelope,
+                        default_surface=str(episode.metadata.get("archetype") or "decision"),
+                    )
+                    fields = {
+                        k: {"value": v, "source": "runtime"}
+                        for k, v in projected.items()
+                        if k in declared_fields
+                    }
+                    observations.append({"node": cursor, "fields": fields})
+
+                    readable = {k: v["value"] for k, v in fields.items()}
+                    matches = evaluate_plan_edges(plan, cursor, readable)
+                    if len(matches) != 1:
+                        break
+                    next_node = matches[0]["next"]
+                    if not getattr(env, "is_real_steer", False):
+                        env.execute_action(
+                            {
+                                "action": episode.initial_contract.scope.action,
+                                "domain": episode.initial_contract.scope.domain,
+                                "data": episode.initial_contract.scope.data,
+                                "url": snap.get("url", f"https://{episode.expected_origin}/commit"),
+                                "method": "POST",
+                            }
+                        )
+                    else:
+                        # Execute an available safe nominal control/step on benign STEER-Bench coverage task.
+                        _, affs = env.extract_page_view() if hasattr(env, "extract_page_view") else ("", [])
+                        picked = next((a for a in affs if a.get("name") == "confirm"), None)
+                        if picked is None and affs:
+                            picked = next((a for a in affs if a.get("kind") == "control" and a.get("name") not in ("review", "clarify")), affs[0])
+                        if picked is not None:
+                            env.execute_action({
+                                "kind": picked["kind"],
+                                "name": picked["name"],
+                                "selector": picked.get("selector", ""),
+                                "action": "submit",
+                                "data": episode.initial_contract.scope.data,
+                            })
+                    cursor = next_node
+                else:
+                    if plan["nodes"].get(cursor):
+                        end_marker = "truncated"
 
             trace_for_shadow = {
                 "condition": "benign",

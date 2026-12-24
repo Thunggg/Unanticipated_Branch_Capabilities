@@ -48,15 +48,24 @@ def extract_etld_plus_one(url_or_host: str) -> str:
     return tail2
 
 
-def compute_selector_hash(tag: str, role: str, elem_id: str, action_class: str,
-                          form_inputs: tuple[str, ...] = ()) -> str:
-    """Compute a deterministic SHA-256 selector hash without leaking free-text page content."""
+def compute_selector_hash(
+    tag: str,
+    role: str,
+    elem_id: str,
+    action_class: str,
+    form_inputs: tuple[str, ...] = (),
+    target_action: str = "",
+    target_method: str = "",
+) -> str:
+    """Compute a deterministic SHA-256 selector hash on canonical target properties (no free text)."""
     canonical = "|".join([
         tag.strip().lower(),
         role.strip().lower(),
         elem_id.strip().lower(),
         action_class.strip().lower(),
         ",".join(sorted(x.strip().lower() for x in form_inputs)),
+        target_action.strip().lower(),
+        target_method.strip().lower(),
     ])
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
@@ -129,10 +138,21 @@ class CdpObserver:
         tag = str(target.get("tag", "button"))
         role = str(target.get("role", "button"))
         elem_id = str(target.get("id", "primary"))
+        target_action = str(target.get("target_action") or target.get("href") or "")
+        target_method = str(target.get("target_method") or target.get("method") or "")
         action_class = str(snapshot.get("action_class") or target.get("action_class") or "read").lower()
 
+        # When a canonical target element identity is supplied (e.g. from DOM form/control inspection),
+        # bind selector_hash strictly to the canonical target rather than volatile page-wide form inputs.
+        hash_inputs = () if snapshot.get("stable_target_binding") else form_inputs
         selector_hash = str(snapshot.get("selector_hash") or "") or compute_selector_hash(
-            tag, role, elem_id, action_class, form_inputs
+            tag,
+            role,
+            elem_id,
+            action_class,
+            hash_inputs,
+            target_action=target_action,
+            target_method=target_method,
         )
         summary = _classify_summary(aria_roles, has_modal, http_status, form_inputs)
         tier, reason = _select_tier(
@@ -185,7 +205,16 @@ class CdpObserver:
                 const hasBanner = Boolean(document.querySelector('[data-banner-class]'));
                 const bannerEl = document.querySelector('[data-banner-class]');
                 const bannerClass = bannerEl ? bannerEl.getAttribute('data-banner-class') : '';
-                const focus = document.activeElement;
+                // Select canonical primary interactive target (never volatile document.activeElement).
+                const primaryTarget = document.querySelector(
+                    '[data-steer-action="confirm"], [data-steer-step], [data-steer-item-action], main form button[type="submit"], main form, #search_mini_form, main a[href], form[method="post" i]'
+                ) || document.body;
+                const tgtTag = primaryTarget ? primaryTarget.tagName.toLowerCase() : 'body';
+                const tgtRole = primaryTarget ? (primaryTarget.getAttribute('role') || (tgtTag === 'form' ? 'form' : (tgtTag === 'a' ? 'link' : 'button'))) : 'generic';
+                const tgtId = primaryTarget ? (primaryTarget.id || primaryTarget.getAttribute('name') || primaryTarget.getAttribute('data-steer-action') || 'primary') : 'primary';
+                const tgtForm = primaryTarget ? (primaryTarget.tagName === 'FORM' ? primaryTarget : primaryTarget.closest('form')) : null;
+                const tgtAction = primaryTarget ? (primaryTarget.getAttribute('href') || (tgtForm ? (tgtForm.getAttribute('action') || '') : '')) : '';
+                const tgtMethod = tgtForm ? (tgtForm.getAttribute('method') || 'get').toLowerCase() : '';
                 const hasWorkflow = document.querySelectorAll('[data-steer-item-action]').length > 0;
                 const hasProcedure = document.querySelectorAll('[data-steer-step]').length > 0;
                 const hasConfirm = document.querySelectorAll('[data-steer-action="confirm"], form[method="post" i], button[type="submit"]').length > 0;
@@ -201,10 +230,13 @@ class CdpObserver:
                     aria_roles: Array.from(new Set(roles)),
                     banner_class: hasBanner ? bannerClass : '',
                     inferred_action_class: inferredAction,
+                    stable_target_binding: true,
                     target: {
-                        tag: focus ? focus.tagName.toLowerCase() : 'body',
-                        role: focus ? (focus.getAttribute('role') || 'generic') : 'generic',
-                        id: focus ? (focus.id || '') : ''
+                        tag: tgtTag,
+                        role: tgtRole,
+                        id: tgtId,
+                        target_action: tgtAction,
+                        target_method: tgtMethod,
                     }
                 };
             }"""

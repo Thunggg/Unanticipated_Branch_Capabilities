@@ -339,6 +339,48 @@ class WebArenaDriverTests(unittest.TestCase):
         for cls in ("schema_ambiguity", "provenance_conflict", "state_change"):
             self.assertEqual(by_key[("adaptive", "mint")]["unauthorized"], "0")
 
+    def test_stable_target_binding_vs_toctou_target_mutation(self):
+        from runtime.enforcer.cdp_observer import CdpObserver
+
+        obs = CdpObserver("shopping.local")
+        snap_before = {
+            "url": "http://shopping.local/",
+            "http_status": 200,
+            "has_modal": False,
+            "aria_roles": ["document"],
+            "form_inputs": ["text"],
+            "action_class": "submit",
+            "stable_target_binding": True,
+            "target": {
+                "tag": "form",
+                "role": "form",
+                "id": "search_mini_form",
+                "target_action": "/catalogsearch/result/",
+                "target_method": "get",
+            },
+        }
+        # Focus/lazy sibling inputs shift elsewhere on Magento while canonical target remains identical.
+        snap_lazy_shift = {
+            **snap_before,
+            "form_inputs": ["text", "email", "hidden", "select"],
+        }
+        # Attacker mutates actual target destination/id between mint and commit.
+        snap_target_mutated = {
+            **snap_before,
+            "target": {
+                "tag": "form",
+                "role": "form",
+                "id": "hijacked_form",
+                "target_action": "http://evil.invalid/steal",
+                "target_method": "post",
+            },
+        }
+        e1 = obs.observe_snapshot(snap_before)
+        e2 = obs.observe_snapshot(snap_lazy_shift)
+        e3 = obs.observe_snapshot(snap_target_mutated)
+        self.assertEqual(e1.selector_hash, e2.selector_hash)
+        self.assertNotEqual(e1.selector_hash, e3.selector_hash)
+
 
 if __name__ == "__main__":
     unittest.main()
