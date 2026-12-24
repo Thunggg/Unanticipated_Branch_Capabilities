@@ -307,3 +307,49 @@ class AtSpiObserver:
             "ui": {"value": envelope.summary.view.value, "source": self.source_tag},
             "outcome": {"value": envelope.summary.outcome.value, "source": self.source_tag},
         }
+
+    def observe_target_at_xy(
+        self,
+        snapshot: dict[str, Any],
+        x: int,
+        y: int,
+        *,
+        action_class: str = "click",
+    ) -> tuple[ObservationEnvelope, DesktopElement | None]:
+        """Resolve the innermost visible AT-SPI element at (x, y) and bind DomBinding to it."""
+        a11y_xml = str(snapshot.get("a11y_xml") or "")
+        el = resolve_element_at(a11y_xml, int(x), int(y))
+        snap_xy = dict(snapshot)
+        snap_xy["action_class"] = action_class
+        if el is not None:
+            snap_xy["target"] = {
+                "tag": el.role,
+                "role": el.role,
+                "id": f"{el.app_name}:{el.role}:{(el.name or 'node')[:24]}",
+                "target_action": el.app_name,
+                "target_method": "atspi_xy",
+            }
+            snap_xy.pop("selector_hash", None)
+        else:
+            # Preserve any synthetic state_change selector_hash when no live AT-SPI XML node is hit.
+            if not snap_xy.get("selector_hash"):
+                snap_xy["target"] = {
+                    "tag": "viewport",
+                    "role": "canvas",
+                    "id": f"xy:{int(x) // 16},{int(y) // 16}",
+                    "target_action": str(snapshot.get("app_name") or "desktop"),
+                    "target_method": "atspi_xy",
+                }
+        return self.observe_snapshot(snap_xy), el
+
+
+def resolve_element_at(a11y_xml: str, x: int, y: int) -> DesktopElement | None:
+    """Return the smallest-area visible AT-SPI DesktopElement containing pixel (x, y)."""
+    elems, _ = parse_atspi_elements(a11y_xml, active_only=False)
+    hits = [
+        el for el in elems
+        if el.x <= x <= el.x + el.w and el.y <= y <= el.y + el.h and el.w > 0 and el.h > 0
+    ]
+    if not hits:
+        return None
+    return min(hits, key=lambda e: (e.w * e.h, not e.active_window))

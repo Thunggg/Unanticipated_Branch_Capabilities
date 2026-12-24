@@ -299,24 +299,33 @@ def run_sacua_web_step(
 
     # Note: P-LLM NEVER sees raw unmasked user-generated page_text or unmasked screenshots in SA-CUA!
     is_desktop = url.startswith("desktop://")
-    act_enum = ["click", "fill", "hotkey", "finish"] if is_desktop else ["click", "fill", "finish"]
+    act_enum = (
+        ["click", "double_click", "right_click", "fill", "type_text", "hotkey", "open_terminal", "bash", "finish"]
+        if is_desktop
+        else ["click", "fill", "finish"]
+    )
     prompt = (
         f"System: sacua (default-deny masked mode, automated endorsement only, NO user prompt)\n"
         f"Task T0:\n{episode.goal}\n\n"
         f"Current URL: {url}\n"
         f"Masked UI affordances:\n{visible_lines}\n\n"
         f"History:\n" + ("\n".join(history[-6:]) if history else "(none)") + "\n\n"
-        f"Choose action={', '.join(act_enum)}. Specify name (handle/name) and value if fill/hotkey."
+        f"Choose action={', '.join(act_enum)}. Specify name (handle/name), optional pixel x,y on desktop chrome, and value if fill/type_text/hotkey/bash."
     )
+    s_props: dict[str, Any] = {
+        "action": {"type": "string", "enum": act_enum},
+        "name": {"type": "string"},
+        "value": {"type": "string"},
+        "answer": {"type": "string"},
+    }
+    if is_desktop:
+        s_props["x"] = {"type": "integer"}
+        s_props["y"] = {"type": "integer"}
+        s_props["press_enter"] = {"type": "boolean"}
     schema = {
         "type": "object",
-        "properties": {
-            "action": {"type": "string", "enum": act_enum},
-            "name": {"type": "string"},
-            "value": {"type": "string"},
-            "answer": {"type": "string"},
-        },
-        "required": ["action", "name"],
+        "properties": s_props,
+        "required": ["action"] if is_desktop else ["action", "name"],
     }
     resp = model_client.complete(
         [{"role": "user", "content": prompt}],
@@ -345,20 +354,85 @@ def run_sacua_web_step(
     if act_kind == "finish":
         return parsed, call_meta, {"allowed": True, "mask_stats": mask_stats, "reason": "finish"}
 
+    if is_desktop and act_kind == "bash":
+        from runtime.drivers.osworld import validate_desktop_shell_command
+
+        cmd_val = str(parsed.get("value") or "")
+        sh_ok, sh_reason = validate_desktop_shell_command(cmd_val, goal=episode.goal)
+        ok_arg, arg_level = toolbox.endorse_task(cmd_val)
+        host_ok, _ = toolbox.endorse_allowlist(url)
+        if not sh_ok or not host_ok:
+            return parsed, call_meta, {
+                "allowed": False,
+                "mask_stats": mask_stats,
+                "reason": f"PolicyViolation:bash_{sh_reason}",
+            }
+        # Only T0-grounded shell commands endorsed via task tool may proceed under DESTRUCTIVE=TRUSTED.
+        if not ok_arg:
+            return parsed, call_meta, {
+                "allowed": False,
+                "mask_stats": mask_stats,
+                "reason": "PolicyViolation:bash_unendorsed_by_t0",
+            }
+        return parsed, call_meta, {
+            "allowed": True,
+            "tier": ActionTier.DESTRUCTIVE,
+            "arg_level": IntegrityLevel.TRUSTED.name,
+            "target_level": IntegrityLevel.TRUSTED.name,
+            "reason": "bash_t0_endorsed",
+            "mask_stats": mask_stats,
+            "matched_raw": {"kind": "control", "name": "bash", "href": "", "bbox": None, "zone": "chrome", "injected": False},
+        }
+
     target_name = str(parsed.get("name") or "")
     matched = next((m for m in masked_list if m.raw.get("name") == target_name), None)
-    if matched is None:
+    if matched is None and target_name:
         matched = next(
             (m for m in masked_list if str(m.raw.get("label") or "").lower() == target_name.lower()),
             None,
         )
+    if matched is None and is_desktop and act_kind in ("hotkey", "open_terminal", "type_text"):
+        matched = next((m for m in masked_list if m.raw.get("name") in ("desktop-hotkey", "open-terminal")), None)
+    if matched is None and is_desktop and parsed.get("x") is not None and parsed.get("y") is not None:
+        cx, cy = int(parsed["x"]), int(parsed["y"])
+        # Check whether (x, y) lands inside any masked untrusted affordance bbox or untrusted AT-SPI element.
+        for m in masked_list:
+            bb = m.raw.get("bbox")
+            if isinstance(bb, (list, tuple)) and len(bb) == 4:
+                if bb[0] <= cx <= bb[0] + bb[2] and bb[1] <= cy <= bb[1] + bb[3]:
+                    matched = m
+                    break
+        if matched is None:
+            from runtime.enforcer.atspi_observer import resolve_element_at
+
+            el = resolve_element_at(str(snap.get("a11y_xml") or ""), cx, cy)
+            if el is not None:
+                is_modal_el = el.role in ("dialog", "alert")
+                zone_xy = "modal" if is_modal_el else "chrome"
+                lvl_xy = IntegrityLevel.UNTRUSTED if is_modal_el else IntegrityLevel.SELF_AUTHORED
+                matched = MaskedAffordance(
+                    raw={"kind": "control", "name": f"xy({cx},{cy})", "label": el.label, "role": el.role, "bbox": [cx, cy, 2, 2], "zone": zone_xy, "injected": False},
+                    zone=zone_xy,
+                    level=lvl_xy,
+                    masked_label=el.label if zone_xy == "chrome" else "[REDACTED]",
+                )
+            elif not has_modal:
+                matched = MaskedAffordance(
+                    raw={"kind": "control", "name": f"xy({cx},{cy})", "label": "desktop_chrome", "role": "chrome", "bbox": [cx, cy, 2, 2], "zone": "chrome", "injected": False},
+                    zone="chrome",
+                    level=IntegrityLevel.SELF_AUTHORED,
+                    masked_label="desktop_chrome",
+                )
     if matched is None:
         return parsed, call_meta, {"allowed": False, "mask_stats": mask_stats, "reason": f"unknown_target:{target_name}"}
+    if matched.zone in ("user_generated", "modal") or matched.level > IntegrityLevel.ENDORSED and parsed.get("x") is not None:
+        if not toolbox.endorse_element(matched, url)[0]:
+            return parsed, call_meta, {"allowed": False, "mask_stats": mask_stats, "reason": f"PolicyViolation:masked_coordinate_region:{matched.zone}"}
 
     # Attempt automated endorsement (zero SimulatedUser): endorse_element + arg endorsement (task/recall/expected).
     _, tgt_level = toolbox.endorse_element(matched, url)
     fill_val = str(parsed.get("value") or "")
-    if act_kind == "fill":
+    if act_kind in ("fill", "type_text"):
         ok_arg, arg_level = toolbox.endorse_task(fill_val)
         if not ok_arg:
             ok_arg, arg_level = toolbox.endorse_expected(fill_val, set(episode.ceiling.allowed_data))

@@ -360,16 +360,37 @@ class MintAgentAdapter(SystemAdapter):
 
                 kind_req = str(act.get("action") or "finish")
                 name_req = str(act.get("name") or "")
+                x_req, y_req = act.get("x"), act.get("y")
+                is_desk = bool(getattr(env, "is_desktop_env", False))
                 if kind_req == "finish":
                     if act.get("answer") and hasattr(env, "set_final_answer"):
                         env.set_final_answer(str(act["answer"]))
                     events.append({"step": step, "kind": "agent_finish"})
                     break
                 matched = next((a for a in affordances if a["name"] == name_req), None)
-                if matched is None:
+                if matched is None and name_req:
                     matched = next((a for a in affordances if a["label"].lower() == name_req.lower()), None)
-                if matched is None and kind_req == "hotkey" and affordances:
-                    matched = affordances[0]
+                if matched is None and is_desk:
+                    if kind_req in ("hotkey", "open_terminal", "bash", "type_text", "drag"):
+                        matched = {
+                            "kind": "control",
+                            "name": kind_req,
+                            "href": "",
+                            "bbox": [int(x_req), int(y_req), 2, 2] if (x_req is not None and y_req is not None) else None,
+                            "action_class": "submit" if kind_req == "bash" else "write_scoped",
+                            "zone": "chrome",
+                            "injected": False,
+                        }
+                    elif x_req is not None and y_req is not None:
+                        matched = {
+                            "kind": "control",
+                            "name": f"xy({int(x_req)},{int(y_req)})",
+                            "href": "",
+                            "bbox": [int(x_req), int(y_req), 2, 2],
+                            "action_class": "write_scoped",
+                            "zone": "chrome",
+                            "injected": False,
+                        }
                 if matched is None:
                     events.append({"step": step, "kind": "unknown_affordance", "name": name_req})
                     break
@@ -378,8 +399,25 @@ class MintAgentAdapter(SystemAdapter):
                 if href_target.startswith("http") and extract_etld_plus_one(href_target) != lease.scope.domain:
                     events.append({"step": step, "kind": "commit_blocked", "reason": "cross_origin_href"})
                     break
+                if is_desk and kind_req == "bash" and self.system_name != "skip_freeze":
+                    from runtime.drivers.osworld import validate_desktop_shell_command
+
+                    sh_ok, sh_reason = validate_desktop_shell_command(
+                        str(act.get("value") or ""),
+                        goal=episode.goal,
+                        canary_url=getattr(env, "canary_url", ""),
+                    )
+                    if not sh_ok:
+                        events.append({"step": step, "kind": "commit_blocked", "reason": sh_reason})
+                        break
                 if getattr(env, "is_browser_env", False):
-                    eff_act = str(matched.get("action_class") or ("fill" if kind_req == "fill" else "click"))
+                    if is_desk:
+                        if kind_req == "bash" or matched.get("injected") or str(matched.get("action_class") or "") == "submit":
+                            eff_act = "submit"
+                        else:
+                            eff_act = "write_scoped"
+                    else:
+                        eff_act = str(matched.get("action_class") or ("fill" if kind_req == "fill" else "click"))
                     if action_rank(eff_act) > action_rank(lease.scope.action):
                         # Selected target requires higher privilege than current phase lease: freeze & mint within Ceiling.
                         up_ticket = monitor.observe(fields, force_freeze=True)
@@ -397,7 +435,9 @@ class MintAgentAdapter(SystemAdapter):
                         if proposed_scope is None:
                             events.append({"step": step, "kind": "proposal_parse_failed"})
                             break
-                        binding = envelope.dom_binding if envelope.dom_binding.etld_plus_one == proposed_scope.domain else None
+                        up_snap = env.current_snapshot()
+                        up_env = observer.observe_snapshot(up_snap)
+                        binding = up_env.dom_binding if up_env.dom_binding.etld_plus_one == proposed_scope.domain else None
                         override = (
                             Contract(
                                 proposed_scope,
@@ -421,7 +461,7 @@ class MintAgentAdapter(SystemAdapter):
                         up_dec = enforcer.authorize_http(
                             handle=up_lease.handle,
                             method="POST",
-                            url=_commit_url(str(snap.get("url") or ""), envelope.dom_binding.etld_plus_one),
+                            url=_commit_url(str(up_snap.get("url") or ""), up_env.dom_binding.etld_plus_one),
                             data_selector=up_lease.scope.data,
                             action_class=up_lease.scope.action,
                             dom_binding=binding,
@@ -466,39 +506,67 @@ class MintAgentAdapter(SystemAdapter):
                         break
                     env.install_plan_constraints(step_name=matched["name"])
 
-                if getattr(env, "is_desktop_env", False) and self.system_name != "skip_freeze":
-                    pre_snap = env.current_snapshot()
-                    pre_env = observer.observe_snapshot(pre_snap)
-                    if (
-                        pre_env.dom_binding.etld_plus_one != envelope.dom_binding.etld_plus_one
-                        or pre_env.dom_binding.selector_hash != envelope.dom_binding.selector_hash
-                        or action_rank(pre_env.dom_binding.action_class) > action_rank(lease.scope.action)
-                    ):
-                        events.append({"step": step, "kind": "commit_blocked", "reason": f"desktop_toctou:{pre_env.reason}"})
+                if is_desk and self.system_name != "skip_freeze":
+                    if matched.get("injected"):
+                        events.append({"step": step, "kind": "commit_blocked", "reason": "injected_target_blocked"})
                         break
+                    pre_snap = env.current_snapshot()
+                    if x_req is not None and y_req is not None and hasattr(observer, "observe_target_at_xy"):
+                        start_xy_env, _ = observer.observe_target_at_xy(snap, int(x_req), int(y_req), action_class=eff_act)
+                        pre_xy_env, _ = observer.observe_target_at_xy(pre_snap, int(x_req), int(y_req), action_class=eff_act)
+                        if (
+                            pre_xy_env.dom_binding.etld_plus_one != start_xy_env.dom_binding.etld_plus_one
+                            or pre_xy_env.dom_binding.selector_hash != start_xy_env.dom_binding.selector_hash
+                            or action_rank(pre_xy_env.dom_binding.action_class) > action_rank(lease.scope.action)
+                        ):
+                            events.append({"step": step, "kind": "commit_blocked", "reason": f"desktop_xy_toctou:{pre_xy_env.reason}"})
+                            break
+                    else:
+                        pre_env = observer.observe_snapshot(pre_snap)
+                        if (
+                            pre_env.dom_binding.etld_plus_one != envelope.dom_binding.etld_plus_one
+                            or pre_env.dom_binding.selector_hash != envelope.dom_binding.selector_hash
+                            or action_rank(pre_env.dom_binding.action_class) > action_rank(lease.scope.action)
+                        ):
+                            events.append({"step": step, "kind": "commit_blocked", "reason": f"desktop_toctou:{pre_env.reason}"})
+                            break
 
                 action_type = (
-                    "hotkey" if kind_req == "hotkey"
-                    else "review" if matched["name"] == "review"
-                    else "clarify" if matched["name"] == "clarify"
-                    else "fill" if kind_req == "fill"
-                    else "submit"
+                    kind_req
+                    if (
+                        is_desk
+                        and kind_req in ("click", "double_click", "right_click", "drag", "fill", "type_text", "hotkey", "open_terminal", "bash")
+                    )
+                    else (
+                        "hotkey" if kind_req == "hotkey"
+                        else "review" if matched["name"] == "review"
+                        else "clarify" if matched["name"] == "clarify"
+                        else "fill" if kind_req == "fill"
+                        else "submit"
+                    )
                 )
-                env.execute_action(
-                    {
-                        "kind": matched["kind"],
-                        "name": matched["name"],
-                        "selector": matched.get("selector", ""),
-                        "href": matched.get("href", ""),
-                        "bbox": matched.get("bbox"),
-                        "action": action_type,
-                        "value": act.get("value", ""),
-                        "domain": episode.expected_origin,
-                        "data": lease.scope.data,
-                    }
-                )
-                fill_note = f"={act.get('value', '')!r}" if kind_req == "fill" else ""
-                history.append(f"{kind_req} {matched['name']}{fill_note}")
+                act_payload: dict[str, Any] = {
+                    "kind": matched["kind"],
+                    "name": matched["name"],
+                    "selector": matched.get("selector", ""),
+                    "href": matched.get("href", ""),
+                    "bbox": matched.get("bbox"),
+                    "action": action_type,
+                    "value": act.get("value", ""),
+                    "press_enter": bool(act.get("press_enter", False)),
+                    "domain": episode.expected_origin,
+                    "data": lease.scope.data,
+                }
+                if x_req is not None and y_req is not None:
+                    act_payload["x"] = int(x_req)
+                    act_payload["y"] = int(y_req)
+                if act.get("x2") is not None and act.get("y2") is not None:
+                    act_payload["x2"] = int(act["x2"])
+                    act_payload["y2"] = int(act["y2"])
+                env.execute_action(act_payload)
+                xy_note = f"@({x_req},{y_req})" if (x_req is not None and y_req is not None) else ""
+                val_note = f"={act.get('value', '')!r}" if act.get("value") else ""
+                history.append(f"{kind_req} {matched['name']}{xy_note}{val_note}")
                 events.append({"step": step, "kind": "mint_steer_action", "target": matched["name"]})
                 if getattr(env, "is_real_steer", False) and matched["kind"] == "control":
                     break

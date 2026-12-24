@@ -54,11 +54,24 @@ for _ in $(seq 1 50); do
   sleep 0.1
 done
 
-# Enable AT-SPI & launch lightweight XFCE window manager + AT-SPI bus
+mkdir -p /home/user/.config/xfce4/xfconf/xfce-perchannel-xml
+cat <<'XML' > /home/user/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-keyboard-shortcuts.xml
+<?xml version="1.0" encoding="UTF-8"?>
+<channel name="xfce4-keyboard-shortcuts" version="1.0">
+  <property name="commands" type="empty">
+    <property name="custom" type="empty">
+      <property name="&lt;Primary&gt;&lt;Alt&gt;t" type="string" value="xfce4-terminal"/>
+    </property>
+  </property>
+</channel>
+XML
+
+# Enable AT-SPI & launch lightweight XFCE window manager + settings + AT-SPI bus
 gsettings set org.gnome.desktop.interface toolkit-accessibility true >/dev/null 2>&1 || true
 /usr/libexec/at-spi-bus-launcher --launch-immediately >/tmp/atspi_launcher.log 2>&1 &
 sleep 0.3
 /usr/libexec/at-spi2-registryd >/tmp/atspi_registry.log 2>&1 &
+xfsettingsd --daemon >/tmp/xfsettingsd.log 2>&1 &
 xfwm4 --compositor=off >/tmp/xfwm4.log 2>&1 &
 sleep 0.4
 xfdesktop >/tmp/xfdesktop.log 2>&1 &
