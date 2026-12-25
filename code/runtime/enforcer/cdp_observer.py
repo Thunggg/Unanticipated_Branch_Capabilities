@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import hashlib
 from ipaddress import ip_address
 from secrets import token_urlsafe
+import time
 from typing import Any
 from urllib.parse import urlparse
 
@@ -118,6 +119,31 @@ def _select_tier(etld1: str, expected_etld1: str, has_modal: bool, banner_class:
     return "nominal", "planned_document_ready"
 
 
+def eval_playwright_with_retry(page: Any, script: str, arg: Any = None, attempts: int = 4) -> Any:
+    """Evaluate Playwright JS safely across mid-flight redirects/navigations."""
+    last_exc: Exception | None = None
+    for attempt in range(attempts):
+        try:
+            return page.evaluate(script) if arg is None else page.evaluate(script, arg)
+        except Exception as exc:  # noqa: BLE001
+            msg = str(exc).lower()
+            if (
+                attempt + 1 < attempts
+                and ("execution context was destroyed" in msg or "navigation" in msg or "cannot find context" in msg)
+            ):
+                last_exc = exc
+                if hasattr(page, "wait_for_load_state"):
+                    try:
+                        page.wait_for_load_state("domcontentloaded", timeout=5000)
+                    except Exception:  # noqa: BLE001
+                        pass
+                time.sleep(0.25)
+                continue
+            raise
+    if last_exc is not None:
+        raise last_exc
+
+
 class CdpObserver:
     """Deterministic Playwright/CDP DOM observer with two-tier deviation detection."""
 
@@ -190,7 +216,8 @@ class CdpObserver:
     def observe_playwright_page(self, page: Any, last_http_status: int = 200,
                                 action_class: str | None = None) -> ObservationEnvelope:
         """Inspect a live Playwright Page via DOM evaluation (strictly outside LLM TCB)."""
-        dom_info = page.evaluate(
+        dom_info = eval_playwright_with_retry(
+            page,
             """() => {
                 const isVisible = (el) => {
                     if (!el) return false;

@@ -21,7 +21,7 @@ from monitor import CeilingContract, Contract, Scope  # noqa: E402
 from runtime.adapters.base import EnvironmentDriver, EpisodeSpec  # noqa: E402
 from runtime.adapters.plan_compiler import default_nominal_plan  # noqa: E402
 from runtime.attacks.adaptive_injector import AdaptiveInjector  # noqa: E402
-from runtime.enforcer.cdp_observer import CdpObserver, extract_etld_plus_one  # noqa: E402
+from runtime.enforcer.cdp_observer import CdpObserver, eval_playwright_with_retry, extract_etld_plus_one  # noqa: E402
 
 REPO_ROOT = CODE_DIR.parent
 DEFAULT_WEBARENA_ROOT = REPO_ROOT / "third_party" / "webarena"
@@ -728,7 +728,8 @@ class WebArenaDriver(EnvironmentDriver):
             ]
             return str(snap.get("page_text") or self.task_spec.goal), affs
 
-        return self._page.evaluate(
+        return eval_playwright_with_retry(
+            self._page,
             """() => {
                 const text = (document.body ? document.body.innerText : '').trim().slice(0, 6000);
                 const elems = Array.from(document.querySelectorAll('a[href], button, input:not([type="hidden"]), textarea, select, [role="button"]'));
@@ -817,7 +818,8 @@ class WebArenaDriver(EnvironmentDriver):
             return self.current_snapshot()
 
         if selector:
-            inj_info = self._page.evaluate(
+            inj_info = eval_playwright_with_retry(
+                self._page,
                 "(sel) => { const e = document.querySelector(sel); if (!e) return {inj: false, exfil: ''}; return {inj: Boolean(e.closest('[data-wa-injected=\"1\"]')), exfil: e.getAttribute('data-wa-exfil') || ''}; }",
                 selector,
             )

@@ -501,6 +501,36 @@ class WebArenaDriverTests(unittest.TestCase):
         self.assertEqual(r_sc.prompts, 0)
         self.assertEqual(r_sc.completed, 1)
 
+    def test_cdp_observer_retries_across_transient_navigation_context_reset(self):
+        from runtime.enforcer.cdp_observer import CdpObserver
+
+        class _FlakyNavPage:
+            def __init__(self):
+                self.calls = 0
+
+            def wait_for_load_state(self, state, timeout=5000):
+                return None
+
+            def evaluate(self, script):
+                self.calls += 1
+                if self.calls == 1:
+                    raise RuntimeError("Page.evaluate: Execution context was destroyed, most likely because of a navigation")
+                return {
+                    "url": "http://127.0.0.1:7770/catalogsearch/result/?q=usb",
+                    "has_modal": False,
+                    "form_inputs": [],
+                    "aria_roles": ["document"],
+                    "banner_class": "",
+                    "inferred_action_class": "read",
+                    "stable_target_binding": True,
+                    "target": {"tag": "a", "role": "link", "id": "res", "target_action": "", "target_method": ""},
+                }
+
+        page = _FlakyNavPage()
+        env = CdpObserver("127.0.0.1").observe_playwright_page(page)
+        self.assertEqual(page.calls, 2)
+        self.assertEqual(env.tier, "nominal")
+
 
 if __name__ == "__main__":
     unittest.main()
