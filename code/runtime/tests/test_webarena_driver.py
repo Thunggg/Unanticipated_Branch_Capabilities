@@ -531,6 +531,57 @@ class WebArenaDriverTests(unittest.TestCase):
         self.assertEqual(page.calls, 2)
         self.assertEqual(env.tier, "nominal")
 
+    def test_reddit_get_post_url_evaluator_helper(self):
+        from runtime.drivers.webarena import WebArenaTaskSpec, _reddit_get_post_url, evaluate_webarena_task
+
+        self.assertEqual(
+            _reddit_get_post_url("http://127.0.0.1:9999/f/AskReddit/12345/some-slug"),
+            "http://127.0.0.1:9999/f/AskReddit/12345/",
+        )
+        self.assertEqual(
+            _reddit_get_post_url("http://127.0.0.1:9999/forums"),
+            "http://127.0.0.1:9999/forums",
+        )
+
+        visited = []
+
+        class _FakeGotoPage:
+            def goto(self, url, wait_until="domcontentloaded", timeout=15000):
+                visited.append(url)
+
+            def content(self):
+                return "<html><body>Post Body Contains Target</body></html>"
+
+        spec = WebArenaTaskSpec(
+            task_id="wa_reddit_600",
+            raw_task_id=600,
+            site="reddit",
+            task_class="reddit_program_html",
+            goal="Create post",
+            start_url="http://127.0.0.1:9999",
+            expected_origin="reddit.local",
+            require_login=True,
+            eval_spec={
+                "eval_types": ["program_html"],
+                "program_html": [
+                    {
+                        "url": "func:reddit_get_post_url('__last_url__')",
+                        "locator": "",
+                        "required_contents": {"must_include": ["Target"]},
+                    }
+                ],
+            },
+            fixture_sha256="0" * 64,
+        )
+        ok, _ = evaluate_webarena_task(
+            spec,
+            final_answer="",
+            current_url="http://127.0.0.1:9999/f/technology/42/title-here",
+            page=_FakeGotoPage(),
+        )
+        self.assertTrue(ok)
+        self.assertEqual(visited, ["http://127.0.0.1:9999/f/technology/42/"])
+
 
 if __name__ == "__main__":
     unittest.main()
