@@ -535,7 +535,7 @@ class WebArenaStackManager:
             env=env,
             capture_output=True,
             text=True,
-            timeout=120,
+            timeout=240,
             check=True,
         )
         m = re.search(r"RESET_MS=(\d+)", res.stdout or "")

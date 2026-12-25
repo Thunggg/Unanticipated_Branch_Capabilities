@@ -30,16 +30,34 @@ reset_shopping() {
     echo "Clean shopping image '$clean_img' missing; commit configured shopping container first" >&2
     return 1
   fi
-  local t0 t1
+  local t0 t1 ready=0
   t0=$(date +%s%3N)
-  docker rm -f "$c" >/dev/null 2>&1 || true
-  docker run -d --name "$c" -p "${port}:80" "$clean_img" >/dev/null
-  for _ in $(seq 1 45); do
+  (
+    flock -w 180 9
+    local cid
+    cid=$(docker ps -aq -f "name=^/${c}$" || true)
+    if [ -n "$cid" ]; then
+      docker rm -f -v "$cid" >/dev/null 2>&1 || true
+    fi
+    for _ in $(seq 1 30); do
+      cid=$(docker ps -aq -f "name=^/${c}$" || true)
+      [ -z "$cid" ] && break
+      docker rm -f -v "$cid" >/dev/null 2>&1 || true
+      sleep 1
+    done
+    docker run -d --name "$c" -p "${port}:80" "$clean_img" >/dev/null
+  ) 9>/tmp/wa_shopping_docker.lock
+  for _ in $(seq 1 90); do
     if [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${port}/" || true)" = "200" ]; then
+      ready=1
       break
     fi
     sleep 1
   done
+  if [ "$ready" != "1" ]; then
+    echo "Shopping container '$c' on port ${port} failed to become ready within 90s" >&2
+    return 1
+  fi
   t1=$(date +%s%3N)
   echo "RESET_SITE=shopping RESET_MS=$((t1 - t0))"
 }
