@@ -24,6 +24,7 @@ reset_reddit() {
 
 reset_shopping() {
   local c="${SHOPPING_CONTAINER:-shopping}"
+  local port="${SHOPPING_PORT:-7770}"
   local clean_img="${SHOPPING_CLEAN_IMAGE:-webarena-shopping-clean:local}"
   if ! docker image inspect "$clean_img" >/dev/null 2>&1; then
     echo "Clean shopping image '$clean_img' missing; commit configured shopping container first" >&2
@@ -32,9 +33,9 @@ reset_shopping() {
   local t0 t1
   t0=$(date +%s%3N)
   docker rm -f "$c" >/dev/null 2>&1 || true
-  docker run -d --name "$c" -p 7770:80 "$clean_img" >/dev/null
+  docker run -d --name "$c" -p "${port}:80" "$clean_img" >/dev/null
   for _ in $(seq 1 45); do
-    if [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:7770/ || true)" = "200" ]; then
+    if [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${port}/" || true)" = "200" ]; then
       break
     fi
     sleep 1

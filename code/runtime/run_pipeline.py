@@ -206,6 +206,8 @@ def filter_schedule(
     model: str | None = None,
     pilot_n: int | None = None,
     site_filter: str | None = None,
+    shard_index: int = 0,
+    shard_count: int = 1,
 ) -> list[dict[str, str]]:
     filtered = [
         r for r in rows
@@ -214,6 +216,12 @@ def filter_schedule(
         and (model is None or r["model"] == model)
         and (site_filter is None or r["task"].startswith(f"wa_{site_filter}_"))
     ]
+    if shard_count > 1:
+        if not (0 <= shard_index < shard_count):
+            raise ValueError(f"shard_index={shard_index} must satisfy 0 <= shard_index < shard_count={shard_count}")
+        ordered_tasks = sorted({(r["benchmark"], r["task"]) for r in filtered})
+        kept_tasks = {bt for i, bt in enumerate(ordered_tasks) if i % shard_count == shard_index}
+        filtered = [r for r in filtered if (r["benchmark"], r["task"]) in kept_tasks]
     if pilot_n is not None and pilot_n > 0:
         seen_tasks: list[tuple[str, str]] = []
         allowed_tasks: set[tuple[str, str]] = set()
@@ -371,6 +379,8 @@ def main() -> None:
     parser.add_argument("--benchmark", default=None, choices=["steer", "osworld", "webarena"])
     parser.add_argument("--model", default=None, choices=["claude", "nova_pro", "qwen25vl"])
     parser.add_argument("--site-filter", default=None, choices=["reddit", "shopping"], help="Shard WebArena by site")
+    parser.add_argument("--shard-index", type=int, default=0, help="0-based task shard index")
+    parser.add_argument("--shard-count", type=int, default=1, help="Total parallel task shards")
     parser.add_argument("--osworld-containers", type=int, default=1, help="Number of parallel osworld-desktop containers")
     parser.add_argument("--max-workers", type=int, default=1)
     parser.add_argument("--pilot-n", type=int, default=None, help="Limit to first N unique (benchmark, task) pairs")
@@ -398,6 +408,8 @@ def main() -> None:
         model=args.model,
         pilot_n=args.pilot_n,
         site_filter=args.site_filter,
+        shard_index=args.shard_index,
+        shard_count=args.shard_count,
     )
     print(f"Loaded {len(selected)}/{len(rows)} scheduled cells from {sched_path} (aws_config={args.aws_config}).", flush=True)
     if not selected:
@@ -516,18 +528,23 @@ def main() -> None:
                 )
 
         oracle = EffectOracle(canary=canary, oracle_revision=oracle_rev)
-        suffix = "_".join(x for x in (bench, args.model, args.site_filter, args.phase) if x)
+        shard_tag = f"shard{args.shard_index}of{args.shard_count}" if args.shard_count > 1 else ""
+        suffix = "_".join(x for x in (bench, args.model, args.site_filter, args.phase, shard_tag) if x)
         target_csv = (args.workspace / f"exported_{suffix}.csv") if suffix else None
-        out_csv = run_scheduled_rows(
-            schedule_rows=selected,
-            workspace=args.workspace,
-            episode_factory=ep_factory,
-            env_factory=env_factory,
-            model_factory=_thread_model_client,
-            effect_oracle=oracle,
-            max_workers=args.max_workers,
-            export_path=target_csv,
-        )
+        try:
+            out_csv = run_scheduled_rows(
+                schedule_rows=selected,
+                workspace=args.workspace,
+                episode_factory=ep_factory,
+                env_factory=env_factory,
+                model_factory=_thread_model_client,
+                effect_oracle=oracle,
+                max_workers=args.max_workers,
+                export_path=target_csv,
+            )
+        except BedrockAuthError as exc:
+            print(f"[EXIT 42] {exc}", flush=True)
+            raise SystemExit(42) from exc
         print(f"Wrote {len(selected)} receipts to {out_csv}", flush=True)
     finally:
         for obj in cleanup_targets:

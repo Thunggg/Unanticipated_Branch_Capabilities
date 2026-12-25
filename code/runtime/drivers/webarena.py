@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import hashlib
 import html as html_lib
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -519,8 +520,19 @@ class WebArenaStackManager:
         if not need_db_reset or self.reset_script is None or not self.reset_script.is_file():
             return
         self._auth_states.pop(site, None)
+        reddit_port = urlparse_mod.urlparse(self.reddit_url).port or 9999
+        shop_port = urlparse_mod.urlparse(self.shopping_url).port or 7770
+        env = dict(os.environ)
+        env.setdefault("REDDIT_CONTAINER", "forum" if reddit_port == 9999 else f"forum-{reddit_port}")
+        env.setdefault("SHOPPING_CONTAINER", "shopping" if shop_port == 7770 else f"shopping-{shop_port}")
+        env.setdefault("SHOPPING_PORT", str(shop_port))
+        env.setdefault(
+            "SHOPPING_CLEAN_IMAGE",
+            "webarena-shopping-clean:local" if shop_port == 7770 else f"webarena-shopping-clean-{shop_port}:local",
+        )
         res = subprocess.run(
             ["bash", str(self.reset_script), site],
+            env=env,
             capture_output=True,
             text=True,
             timeout=120,

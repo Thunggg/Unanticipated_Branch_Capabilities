@@ -582,6 +582,25 @@ class WebArenaDriverTests(unittest.TestCase):
         self.assertTrue(ok)
         self.assertEqual(visited, ["http://127.0.0.1:9999/f/technology/42/"])
 
+    def test_filter_schedule_task_sharding_disjoint_and_complete(self):
+        from runtime.run_pipeline import filter_schedule
+
+        rows = [
+            {"benchmark": "webarena", "task": f"wa_reddit_{tid}", "phase": ph, "model": "claude"}
+            for tid in (10, 20, 30, 40, 50, 60)
+            for ph in ("clean", "standard")
+        ]
+        shards = [
+            filter_schedule(rows, benchmark="webarena", shard_index=i, shard_count=4)
+            for i in range(4)
+        ]
+        union_tasks = [set(r["task"] for r in s) for s in shards]
+        for i in range(4):
+            for j in range(i + 1, 4):
+                self.assertEqual(union_tasks[i] & union_tasks[j], set())
+        self.assertEqual(set().union(*union_tasks), {r["task"] for r in rows})
+        self.assertEqual(sum(len(s) for s in shards), len(rows))
+
 
 if __name__ == "__main__":
     unittest.main()
