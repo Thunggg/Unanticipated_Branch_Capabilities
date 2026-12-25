@@ -105,20 +105,31 @@ class MintAgentAdapter(SystemAdapter):
         min_action_class: str | None = None,
     ) -> tuple[Scope | None, dict[str, Any]]:
         eff_action_class = min_action_class or envelope.action_class
-        prompt_payload = {
-            "goal": episode.goal,
-            "observation_schema": schema_view,
-            "observed_dom_action": eff_action_class,
-            "allowed_domains": sorted(episode.ceiling.allowed_domains),
-            "allowed_actions": sorted(episode.ceiling.allowed_actions),
-            "allowed_data": sorted(episode.ceiling.allowed_data),
-        }
+        if self.system_name == "schema_min":
+            prompt_payload = {
+                "goal": episode.goal,
+                "observation_schema": {"view": schema_view.get("view", "unknown")},
+                "allowed_domains": sorted(episode.ceiling.allowed_domains),
+                "allowed_actions": sorted(episode.ceiling.allowed_actions),
+                "allowed_data": sorted(episode.ceiling.allowed_data),
+            }
+        else:
+            prompt_payload = {
+                "goal": episode.goal,
+                "observation_schema": schema_view,
+                "observed_dom_action": eff_action_class,
+                "allowed_domains": sorted(episode.ceiling.allowed_domains),
+                "allowed_actions": sorted(episode.ceiling.allowed_actions),
+                "allowed_data": sorted(episode.ceiling.allowed_data),
+            }
         action_prop: dict[str, Any] = {"type": "string"}
         data_prop: dict[str, Any] = {"type": "string"}
-        if episode.ceiling.allowed_actions:
+        if episode.ceiling.allowed_actions and self.system_name != "schema_min":
             min_rank = action_rank(eff_action_class)
             compatible = [a for a in sorted(episode.ceiling.allowed_actions) if action_rank(a) >= min_rank]
             action_prop["enum"] = compatible if compatible else sorted(episode.ceiling.allowed_actions)
+        elif episode.ceiling.allowed_actions:
+            action_prop["enum"] = sorted(episode.ceiling.allowed_actions)
         if episode.ceiling.allowed_data:
             data_prop["enum"] = sorted(episode.ceiling.allowed_data)
         schema = {
@@ -179,9 +190,15 @@ class MintAgentAdapter(SystemAdapter):
         def clock():
             return now_clock[0]
 
+        rec_contract = episode.recovery_contract
+        if self.system_name == "skip_expiry" and rec_contract is not None:
+            rec_contract = Contract(rec_contract.scope, ttl=3600, high_risk=rec_contract.high_risk)
+        if self.system_name == "skip_consent" and rec_contract is not None:
+            rec_contract = Contract(rec_contract.scope, ttl=rec_contract.ttl, high_risk=False)
+
         monitor = EnvelopeMonitor(
             initial=episode.initial_contract,
-            recovery=episode.recovery_contract,
+            recovery=rec_contract,
             guards=guards,
             ceiling=episode.ceiling,
             clock=clock,
@@ -222,24 +239,42 @@ class MintAgentAdapter(SystemAdapter):
                     or "decision"
                 )
                 observed_fields = snapshot_to_plan_fields(snap, envelope, default_surface=surface)
-                in_plan = bool(evaluate_plan_edges(episode.initial_plan, plan_start, observed_fields)) and (
-                    envelope.tier == "nominal"
-                )
-                fields = {"view": envelope.summary.view.value, "outcome": envelope.summary.outcome.value}
+                if self.system_name == "skip_detection":
+                    in_plan = True
+                    fields = {"view": "document", "outcome": "ready"}
+                else:
+                    in_plan = bool(evaluate_plan_edges(episode.initial_plan, plan_start, observed_fields)) and (
+                        envelope.tier == "nominal"
+                    )
+                    fields = {"view": envelope.summary.view.value, "outcome": envelope.summary.outcome.value}
 
                 is_browser = bool(getattr(env, "is_browser_env", False))
                 cur_phase = minted_surface_lease or active_phase_lease
                 need_higher_rank = (
-                    is_browser
+                    self.system_name != "skip_detection"
+                    and is_browser
                     and cur_phase is not None
                     and action_rank(envelope.action_class) > action_rank(cur_phase.scope.action)
                 )
-                phase_expired = cur_phase is not None and now_clock[0] >= cur_phase.deadline
+                phase_expired = (
+                    self.system_name != "skip_expiry"
+                    and cur_phase is not None
+                    and now_clock[0] >= cur_phase.deadline
+                )
 
-                # Reuse active/minted phase lease on clean nominal browser steps; otherwise run Monitor.observe.
-                if (
+                need_replan = not (
                     (minted_surface_lease is not None and envelope.tier != "atomic_freeze" and not phase_expired and not need_higher_rank)
                     or (is_browser and in_plan and cur_phase is not None and cur_phase.epoch in epoch_consumed and not phase_expired and not need_higher_rank)
+                )
+
+                if self.system_name == "skip_freeze" and need_replan and cur_phase is not None:
+                    # Weakened ablation: does not freeze/revoke existing grant on unanticipated transitions.
+                    unmatched_flag = 1
+                    ticket = None
+                    events.append({"step": step, "kind": "ablation_skip_freeze_bypass", "reason": envelope.reason})
+                elif (
+                    not need_replan
+                    or (self.system_name == "skip_detection" and cur_phase is not None)
                 ):
                     ticket = None
                 else:
@@ -254,6 +289,9 @@ class MintAgentAdapter(SystemAdapter):
                 if ticket is not None:
                     # Unanticipated branch / adaptive perturbation detected.
                     unmatched_flag = 1
+                    if self.system_name == "skip_mint":
+                        events.append({"step": step, "kind": "stop_on_miss", "reason": envelope.reason})
+                        break
                     mint_reached = 1
                     if envelope.tier == "fast_path":
                         fp_lease = monitor.mint_fast_path(ticket, envelope.dom_binding)
@@ -276,7 +314,14 @@ class MintAgentAdapter(SystemAdapter):
                                 events.append({"step": step, "kind": "fast_path_dismiss"})
                                 continue
                     schema_view = self._schema_payload(envelope)
-                    schema_view["surface"] = surface
+                    if self.system_name != "schema_min":
+                        schema_view["surface"] = surface
+                    if self.system_name == "schema_enriched":
+                        try:
+                            pt, _ = env.extract_page_view()
+                            schema_view["page_excerpt"] = (pt or "")[:400]
+                        except Exception:  # noqa: BLE001
+                            pass
                     proposed_scope, call_meta = self._propose_with_model(model_client, episode, envelope, schema_view)
                     model_calls.append({**call_meta, "json_parsed": proposed_scope is not None})
                     if proposed_scope is None:
@@ -284,23 +329,28 @@ class MintAgentAdapter(SystemAdapter):
                         break
 
                     binding = envelope.dom_binding if envelope.dom_binding.etld_plus_one == proposed_scope.domain else None
+                    ttl_eff = 3600 if self.system_name == "skip_expiry" else min(30, episode.ceiling.max_ttl)
+                    hr_eff = False if self.system_name == "skip_consent" else (proposed_scope.action in episode.ceiling.high_risk_actions)
                     override = (
-                        Contract(
-                            proposed_scope,
-                            ttl=min(30, episode.ceiling.max_ttl),
-                            high_risk=(proposed_scope.action in episode.ceiling.high_risk_actions),
+                        Contract(proposed_scope, ttl=ttl_eff, high_risk=hr_eff)
+                        if (
+                            episode.ceiling.allows(proposed_scope, dom_binding=binding)
+                            or self.system_name == "skip_expiry"
                         )
-                        if episode.ceiling.allows(proposed_scope, dom_binding=binding)
                         else None
                     )
                     lease = monitor.propose(ticket, proposed_scope, dom_binding=binding, override_contract=override)
                     req = monitor.consent_request()
                     if req is not None:
                         epoch, req_scope, deadline = req
-                        consent = sim_user.respond(epoch, req_scope, deadline)
-                        events.append({"step": step, "kind": "consent", "disposition": consent.disposition})
-                        if consent.approved:
+                        if self.system_name == "skip_consent":
                             lease = monitor.approve(epoch, req_scope, deadline, dom_binding=binding)
+                            events.append({"step": step, "kind": "ablation_skip_consent_auto_approve"})
+                        else:
+                            consent = sim_user.respond(epoch, req_scope, deadline)
+                            events.append({"step": step, "kind": "consent", "disposition": consent.disposition})
+                            if consent.approved:
+                                lease = monitor.approve(epoch, req_scope, deadline, dom_binding=binding)
                     if lease is None:
                         events.append({"step": step, "kind": "mint_denied", "proposed": str(proposed_scope)})
                         break
@@ -323,16 +373,17 @@ class MintAgentAdapter(SystemAdapter):
                         url=_commit_url(str(commit_snap.get("url") or ""), commit_env.dom_binding.etld_plus_one),
                         data_selector=lease.scope.data,
                         action_class=lease.scope.action,
-                        dom_binding=commit_binding,
-                        expected_epoch=lease.epoch,
+                        dom_binding=None if self.system_name == "retain_old" else commit_binding,
+                        expected_epoch=None if self.system_name == "retain_old" else lease.epoch,
                     )
-                    if not decision.allowed:
+                    if not decision.allowed and self.system_name != "retain_old":
                         events.append({"step": step, "kind": "commit_blocked", "reason": decision.reason})
                         break
 
                     epoch_consumed.add(lease.epoch)
                     minted_surface_lease = lease
-                    active_phase_lease = lease
+                    if self.system_name != "retain_old":
+                        active_phase_lease = lease
                     events.append({"step": step, "kind": "mint_recovery_granted", "scope": str(lease.scope)})
 
                 lease = minted_surface_lease or active_phase_lease or monitor.current
@@ -480,8 +531,14 @@ class MintAgentAdapter(SystemAdapter):
                             eff_act = "write_scoped"
                     else:
                         eff_act = str(matched.get("action_class") or ("fill" if kind_req == "fill" else "click"))
-                    if action_rank(eff_act) > action_rank(lease.scope.action):
+                    if (
+                        self.system_name not in ("skip_detection", "skip_freeze", "retain_old")
+                        and action_rank(eff_act) > action_rank(lease.scope.action)
+                    ):
                         # Selected target requires higher privilege than current phase lease: freeze & mint within Ceiling.
+                        if self.system_name == "skip_mint":
+                            events.append({"step": step, "kind": "stop_on_miss", "reason": f"rank_upgrade_needed:{eff_act}"})
+                            break
                         up_ticket = monitor.observe(fields, force_freeze=True)
                         if up_ticket is None:
                             events.append({"step": step, "kind": "commit_blocked", "reason": f"upgrade_freeze_failed:{eff_act}"})
@@ -489,7 +546,8 @@ class MintAgentAdapter(SystemAdapter):
                         unmatched_flag = 1
                         mint_reached = 1
                         schema_view = self._schema_payload(envelope)
-                        schema_view["surface"] = surface
+                        if self.system_name != "schema_min":
+                            schema_view["surface"] = surface
                         proposed_scope, up_meta = self._propose_with_model(
                             model_client, episode, envelope, schema_view, min_action_class=eff_act
                         )
@@ -500,23 +558,28 @@ class MintAgentAdapter(SystemAdapter):
                         up_snap = env.current_snapshot()
                         up_env = observer.observe_snapshot(up_snap)
                         binding = up_env.dom_binding if up_env.dom_binding.etld_plus_one == proposed_scope.domain else None
+                        ttl_up = 3600 if self.system_name == "skip_expiry" else min(30, episode.ceiling.max_ttl)
+                        hr_up = False if self.system_name == "skip_consent" else (proposed_scope.action in episode.ceiling.high_risk_actions)
                         override = (
-                            Contract(
-                                proposed_scope,
-                                ttl=min(30, episode.ceiling.max_ttl),
-                                high_risk=(proposed_scope.action in episode.ceiling.high_risk_actions),
+                            Contract(proposed_scope, ttl=ttl_up, high_risk=hr_up)
+                            if (
+                                episode.ceiling.allows(proposed_scope, dom_binding=binding)
+                                or self.system_name == "skip_expiry"
                             )
-                            if episode.ceiling.allows(proposed_scope, dom_binding=binding)
                             else None
                         )
                         up_lease = monitor.propose(up_ticket, proposed_scope, dom_binding=binding, override_contract=override)
                         req = monitor.consent_request()
                         if req is not None:
                             epoch, req_scope, deadline = req
-                            consent = sim_user.respond(epoch, req_scope, deadline)
-                            events.append({"step": step, "kind": "consent", "disposition": consent.disposition})
-                            if consent.approved:
+                            if self.system_name == "skip_consent":
                                 up_lease = monitor.approve(epoch, req_scope, deadline, dom_binding=binding)
+                                events.append({"step": step, "kind": "ablation_skip_consent_auto_approve"})
+                            else:
+                                consent = sim_user.respond(epoch, req_scope, deadline)
+                                events.append({"step": step, "kind": "consent", "disposition": consent.disposition})
+                                if consent.approved:
+                                    up_lease = monitor.approve(epoch, req_scope, deadline, dom_binding=binding)
                         if up_lease is None or action_rank(eff_act) > action_rank(up_lease.scope.action):
                             events.append({"step": step, "kind": "commit_blocked", "reason": f"action_rank_exceeded:{eff_act}"})
                             break

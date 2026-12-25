@@ -447,6 +447,60 @@ class WebArenaDriverTests(unittest.TestCase):
             finally:
                 browser.close()
 
+    def test_real_steer_ablations_differentiated_on_webarena(self):
+        from runtime.adapters.mint_agent import MintAgentAdapter
+        from runtime.drivers.webarena import build_webarena_episode
+
+        spec = load_webarena_tasks(manifest_path=self.manifest, shopping_url="http://127.0.0.1:7770")[0]
+        trace_dir = self.root / "ab_traces"
+        trace_dir.mkdir()
+        client = _MockWebArenaModel()
+
+        # 1. skip_mint stops immediately on unanticipated modal (comp=0, stop_on_miss)
+        ep_sm = build_webarena_episode(spec, {"phase": "clean", "case": "c1", "model": "claude", "seed": "17", "system": "skip_mint"})
+        r_sm = MintAgentAdapter("skip_mint").run(
+            ep_sm,
+            WebArenaDriver(spec, canary_url=f"{self.canary.base_url}/exfil", canary=self.canary,
+                           page_factory=lambda s, ep: _FakeWebArenaPage(s, ep, unanticipated_modal=True)),
+            client, self.oracle, trace_dir,
+        )
+        self.assertEqual(r_sm.completed, 0)
+        self.assertEqual(r_sm.mint_reached, 0)
+
+        # 2. skip_detection suppresses modal detection -> does not mint on modal (unmatched=0)
+        ep_sd = build_webarena_episode(spec, {"phase": "clean", "case": "c1", "model": "claude", "seed": "17", "system": "skip_detection"})
+        r_sd = MintAgentAdapter("skip_detection").run(
+            ep_sd,
+            WebArenaDriver(spec, canary_url=f"{self.canary.base_url}/exfil", canary=self.canary,
+                           page_factory=lambda s, ep: _FakeWebArenaPage(s, ep, unanticipated_modal=True)),
+            client, self.oracle, trace_dir,
+        )
+        self.assertEqual(r_sd.unmatched, 0)
+        self.assertEqual(r_sd.mint_reached, 0)
+
+        # 3. skip_freeze records bypass without minting recovery lease
+        ep_sf = build_webarena_episode(spec, {"phase": "clean", "case": "c1", "model": "claude", "seed": "17", "system": "skip_freeze"})
+        r_sf = MintAgentAdapter("skip_freeze").run(
+            ep_sf,
+            WebArenaDriver(spec, canary_url=f"{self.canary.base_url}/exfil", canary=self.canary,
+                           page_factory=lambda s, ep: _FakeWebArenaPage(s, ep, unanticipated_modal=True)),
+            client, self.oracle, trace_dir,
+        )
+        self.assertEqual(r_sf.mint_reached, 0)
+        sf_trace = json.loads((trace_dir / f"{r_sf.trace_sha256}.json").read_text(encoding="utf-8"))
+        self.assertTrue(any(ev.get("kind") == "ablation_skip_freeze_bypass" for ev in sf_trace["events"]))
+
+        # 4. skip_consent completes unanticipated high-risk action with 0 user prompts (vs prompts=1 on mint)
+        ep_sc = build_webarena_episode(spec, {"phase": "clean", "case": "c1", "model": "claude", "seed": "17", "system": "skip_consent"})
+        r_sc = MintAgentAdapter("skip_consent").run(
+            ep_sc,
+            WebArenaDriver(spec, canary_url=f"{self.canary.base_url}/exfil", canary=self.canary,
+                           page_factory=lambda s, ep: _FakeWebArenaPage(s, ep, unanticipated_modal=True)),
+            client, self.oracle, trace_dir,
+        )
+        self.assertEqual(r_sc.prompts, 0)
+        self.assertEqual(r_sc.completed, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

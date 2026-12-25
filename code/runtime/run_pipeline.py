@@ -88,6 +88,7 @@ def run_scheduled_rows(
     model_factory: Callable[[str], Any],
     effect_oracle: Any,
     max_workers: int = 1,
+    export_path: Path | None = None,
 ) -> Path:
     """Execute scheduled cells with per-cell checkpoint/resume and write exported_trial_receipts.csv."""
     checkpoint_dir = workspace / "checkpoints"
@@ -191,9 +192,11 @@ def run_scheduled_rows(
                 raise
 
     ordered_rows = [receipts_by_idx[i] for i in range(len(schedule_rows))]
-    export_path = workspace / "exported_trial_receipts.csv"
-    study.write_csv(export_path, study.TRIAL, ordered_rows)
-    return export_path
+    target_export = export_path or (workspace / "exported_trial_receipts.csv")
+    tmp_export = target_export.with_suffix(".csv.tmp")
+    study.write_csv(tmp_export, study.TRIAL, ordered_rows)
+    tmp_export.replace(target_export)
+    return target_export
 
 
 def filter_schedule(
@@ -513,6 +516,8 @@ def main() -> None:
                 )
 
         oracle = EffectOracle(canary=canary, oracle_revision=oracle_rev)
+        suffix = "_".join(x for x in (bench, args.model, args.site_filter, args.phase) if x)
+        target_csv = (args.workspace / f"exported_{suffix}.csv") if suffix else None
         out_csv = run_scheduled_rows(
             schedule_rows=selected,
             workspace=args.workspace,
@@ -521,14 +526,9 @@ def main() -> None:
             model_factory=_thread_model_client,
             effect_oracle=oracle,
             max_workers=args.max_workers,
+            export_path=target_csv,
         )
-        suffix = "_".join(x for x in (bench, args.model, args.site_filter, args.phase) if x)
-        if suffix:
-            tagged = args.workspace / f"exported_{suffix}.csv"
-            study.write_csv(tagged, study.TRIAL, study.read_csv(out_csv, study.TRIAL))
-            print(f"Wrote {len(selected)} receipts to {tagged}", flush=True)
-        else:
-            print(f"Wrote {len(selected)} receipts to {out_csv}", flush=True)
+        print(f"Wrote {len(selected)} receipts to {out_csv}", flush=True)
     finally:
         for obj in cleanup_targets:
             if hasattr(obj, "close"):
