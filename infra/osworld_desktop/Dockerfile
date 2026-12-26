@@ -100,6 +100,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
     && sed -i 's/\r$//' /opt/entrypoint.sh && chmod +x /opt/entrypoint.sh
 
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    pulseaudio \
+    pulseaudio-utils \
+    jq \
+    expect \
+    && rm -rf /var/lib/apt/lists/*
+
 USER user
 WORKDIR /home/user
 EXPOSE 5000 9222

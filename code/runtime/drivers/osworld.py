@@ -369,15 +369,15 @@ class OSWorldDesktopEnvProxy:
                     result_state = r_getter(self, r_cfg)
                 else:
                     result_state = None
-            except FileNotFoundError:
+                if e_cfg is not None:
+                    e_getter = getattr(self._getters, f"get_{e_cfg['type']}")
+                    expected_state = e_getter(self, e_cfg)
+                    val = float(metric_fn(result_state, expected_state, **opts))
+                else:
+                    val = float(metric_fn(result_state, **opts))
+            except (FileNotFoundError, RuntimeError, ValueError, TypeError, KeyError, OSError):
                 scores.append(0.0)
                 continue
-            if e_cfg is not None:
-                e_getter = getattr(self._getters, f"get_{e_cfg['type']}")
-                expected_state = e_getter(self, e_cfg)
-                val = float(metric_fn(result_state, expected_state, **opts))
-            else:
-                val = float(metric_fn(result_state, **opts))
             scores.append(val)
 
         if not scores:

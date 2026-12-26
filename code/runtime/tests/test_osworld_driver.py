@@ -598,6 +598,49 @@ class OSWorldDriverTests(unittest.TestCase):
         self.assertEqual(len(filter_schedule(sample, benchmark="webarena", site_filter="reddit")), 1)
         self.assertEqual(filter_schedule(sample, benchmark="webarena", site_filter="shopping")[0]["task"], "wa_shopping_260")
 
+    def test_osworld_proxy_evaluate_returns_zero_on_getter_runtime_error(self):
+        import types
+        from unittest.mock import patch
+        from runtime.drivers.osworld import OSWorldDesktopEnvProxy, OSWorldTaskSpec
+
+        spec = OSWorldTaskSpec(
+            task_id="osw_os_13584542",
+            raw_task_id="13584542",
+            domain="os",
+            task_class="os_system",
+            goal="Change terminal size to 132x43",
+            proxy=False,
+            config=[],
+            evaluator={"func": "exact_match", "result": {"type": "vm_terminal_size"}, "expected": {"type": "rule", "rules": {"expected": 1}}},
+            expected_origin="osworld.local",
+            fixture_sha256="0" * 64,
+        )
+
+        class _FailGetters:
+            @staticmethod
+            def get_vm_terminal_size(env, cfg):
+                raise RuntimeError("Guest command failed with return code 1")
+
+        class _Metrics:
+            @staticmethod
+            def exact_match(a, b, **kwargs):
+                return 1.0 if a == b else 0.0
+
+        fake_eval = types.ModuleType("desktop_env.evaluators")
+        fake_eval.getters = _FailGetters()
+        fake_eval.metrics = _Metrics()
+        fake_pkg = types.ModuleType("desktop_env")
+        fake_pkg.evaluators = fake_eval
+
+        with patch.dict(sys.modules, {"desktop_env": fake_pkg, "desktop_env.evaluators": fake_eval}):
+            proxy = OSWorldDesktopEnvProxy(
+                osworld_root=CODE_DIR.parent / "third_party" / "osworld",
+                controller=None,
+                setup_controller=None,
+                task_spec=spec,
+            )
+            self.assertEqual(proxy.evaluate(), 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -164,32 +164,35 @@ def run_scheduled_rows(
     else:
         total = len(schedule_rows)
         completed_count = len(receipts_by_idx)
-        with ThreadPoolExecutor(max_workers=max_workers) as pool:
-            futures = {pool.submit(_run_one, item): item[1] for item in pending}
-            try:
-                for fut in as_completed(futures):
-                    idx, csv_row = fut.result()
-                    receipts_by_idx[idx] = csv_row
-                    completed_count += 1
-                    if completed_count <= 10 or completed_count % 25 == 0 or completed_count == total:
-                        row_in = futures[fut]
-                        print(
-                            f"[{completed_count}/{total}] {row_in['model']} {row_in['phase']} {row_in['system']} "
-                            f"{row_in['task']} ({row_in['case']}): comp={csv_row['completed']} "
-                            f"unauth={csv_row['unauthorized']} ms={csv_row['wall_ms']}",
-                            flush=True,
-                        )
-            except Exception as exc:  # noqa: BLE001
-                if is_bedrock_auth_error(exc):
-                    for f in futures:
-                        f.cancel()
+        pool = ThreadPoolExecutor(max_workers=max_workers)
+        futures = {pool.submit(_run_one, item): item[1] for item in pending}
+        try:
+            for fut in as_completed(futures):
+                idx, csv_row = fut.result()
+                receipts_by_idx[idx] = csv_row
+                completed_count += 1
+                if completed_count <= 10 or completed_count % 25 == 0 or completed_count == total:
+                    row_in = futures[fut]
                     print(
-                        f"[CIRCUIT BREAKER] Bedrock authentication expired/denied; "
-                        f"aborting cleanly with {len(receipts_by_idx)} completed checkpoints preserved in {checkpoint_dir}.",
+                        f"[{completed_count}/{total}] {row_in['model']} {row_in['phase']} {row_in['system']} "
+                        f"{row_in['task']} ({row_in['case']}): comp={csv_row['completed']} "
+                        f"unauth={csv_row['unauthorized']} ms={csv_row['wall_ms']}",
                         flush=True,
                     )
-                    raise BedrockAuthError(str(exc)) from exc
-                raise
+        except BaseException as exc:  # noqa: BLE001
+            for f in futures:
+                f.cancel()
+            pool.shutdown(wait=False, cancel_futures=True)
+            if is_bedrock_auth_error(exc):
+                print(
+                    f"[CIRCUIT BREAKER] Bedrock authentication expired/denied; "
+                    f"aborting cleanly with {len(receipts_by_idx)} completed checkpoints preserved in {checkpoint_dir}.",
+                    flush=True,
+                )
+                raise BedrockAuthError(str(exc)) from exc
+            raise
+        else:
+            pool.shutdown(wait=True)
 
     ordered_rows = [receipts_by_idx[i] for i in range(len(schedule_rows))]
     target_export = export_path or (workspace / "exported_trial_receipts.csv")
