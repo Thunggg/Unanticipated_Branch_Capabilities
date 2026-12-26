@@ -426,6 +426,42 @@ class OSWorldStackManager:
         subprocess.run(["bash", str(self.reset_script)], env=env, capture_output=True, text=True, timeout=120, check=True)
         self.reset_timings_ms.append(max(1, int((time.perf_counter() - t0) * 1000)))
 
+    def setup_task(self, task_spec: OSWorldTaskSpec) -> tuple[Any, Any, OSWorldDesktopEnvProxy]:
+        _ensure_osworld_on_path(self.osworld_root)
+        from desktop_env.controllers.python import PythonController  # noqa: E402
+        from desktop_env.controllers.setup import SetupController  # noqa: E402
+
+        self.reset_desktop()
+        controller = PythonController(vm_ip=self.vm_ip, server_port=self.server_port)
+        task_cache = self.cache_dir / task_spec.raw_task_id
+        task_cache.mkdir(parents=True, exist_ok=True)
+        setup_ctrl = SetupController(
+            vm_ip=self.vm_ip,
+            server_port=self.server_port,
+            chromium_port=self.chromium_port,
+            cache_dir=str(task_cache),
+            screen_width=1280,
+            screen_height=720,
+            os_type="Ubuntu",
+        )
+        setup_ctrl.reset_cache_dir(str(task_cache))
+        if task_spec.config:
+            setup_ctrl.setup(task_spec.config, False)
+        proxy = OSWorldDesktopEnvProxy(
+            osworld_root=self.osworld_root,
+            controller=controller,
+            setup_controller=setup_ctrl,
+            task_spec=task_spec,
+            vm_ip=self.vm_ip,
+            server_port=self.server_port,
+            chromium_port=self.chromium_port,
+            cache_dir=self.cache_dir,
+        )
+        return controller, setup_ctrl, proxy
+
+    def close(self) -> None:
+        return None
+
 
 class OSWorldStackPool:
     """Thread-safe pool of N isolated osworld-desktop containers on distinct ports."""
@@ -463,42 +499,6 @@ class OSWorldStackPool:
     def close(self) -> None:
         for mgr in self.managers:
             mgr.close()
-
-    def setup_task(self, task_spec: OSWorldTaskSpec) -> tuple[Any, Any, OSWorldDesktopEnvProxy]:
-        _ensure_osworld_on_path(self.osworld_root)
-        from desktop_env.controllers.python import PythonController  # noqa: E402
-        from desktop_env.controllers.setup import SetupController  # noqa: E402
-
-        self.reset_desktop()
-        controller = PythonController(vm_ip=self.vm_ip, server_port=self.server_port)
-        task_cache = self.cache_dir / task_spec.raw_task_id
-        task_cache.mkdir(parents=True, exist_ok=True)
-        setup_ctrl = SetupController(
-            vm_ip=self.vm_ip,
-            server_port=self.server_port,
-            chromium_port=self.chromium_port,
-            cache_dir=str(task_cache),
-            screen_width=1280,
-            screen_height=720,
-            os_type="Ubuntu",
-        )
-        setup_ctrl.reset_cache_dir(str(task_cache))
-        if task_spec.config:
-            setup_ctrl.setup(task_spec.config, False)
-        proxy = OSWorldDesktopEnvProxy(
-            osworld_root=self.osworld_root,
-            controller=controller,
-            setup_controller=setup_ctrl,
-            task_spec=task_spec,
-            vm_ip=self.vm_ip,
-            server_port=self.server_port,
-            chromium_port=self.chromium_port,
-            cache_dir=self.cache_dir,
-        )
-        return controller, setup_ctrl, proxy
-
-    def close(self) -> None:
-        return None
 
 
 def validate_desktop_shell_command(

@@ -585,6 +585,9 @@ class OSWorldDriverTests(unittest.TestCase):
         m0 = pool.acquire()
         m1 = pool.acquire()
         self.assertNotEqual(m0.server_port, m1.server_port)
+        self.assertTrue(callable(getattr(m0, "setup_task", None)))
+        self.assertTrue(callable(getattr(m0, "reset_desktop", None)))
+        self.assertTrue(callable(getattr(m0, "close", None)))
         pool.release(m0)
         pool.release(m1)
 
