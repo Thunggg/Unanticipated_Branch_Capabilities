@@ -38,9 +38,14 @@ if [ -f /tmp/mitmproxy-ca.crt ]; then
   fi
 fi
 
-# Start D-Bus session for AT-SPI & desktop apps
-eval "$(dbus-launch --sh-syntax)"
-export DBUS_SESSION_BUS_ADDRESS
+# Start D-Bus session at standard /run/user/1000/bus for AT-SPI, xdg-open & desktop apps
+sudo mkdir -p /run/user/1000
+sudo chown user:user /run/user/1000
+chmod 700 /run/user/1000
+export XDG_RUNTIME_DIR=/run/user/1000
+export DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/1000/bus"
+rm -f /run/user/1000/bus
+dbus-daemon --session --address="${DBUS_SESSION_BUS_ADDRESS}" --fork --nopidfile >/dev/null 2>&1 || true
 
 # Clean stale X locks if container is restarted
 rm -f /tmp/.X0-lock /tmp/.X11-unix/X0 || true
@@ -75,6 +80,7 @@ xfsettingsd --daemon >/tmp/xfsettingsd.log 2>&1 &
 xfwm4 --compositor=off >/tmp/xfwm4.log 2>&1 &
 sleep 0.4
 xfdesktop >/tmp/xfdesktop.log 2>&1 &
+nautilus --gapplication-service >/tmp/nautilus.log 2>&1 &
 
 # Wait briefly for WM + AT-SPI readiness before exposing Flask port 5000
 sleep 0.8
