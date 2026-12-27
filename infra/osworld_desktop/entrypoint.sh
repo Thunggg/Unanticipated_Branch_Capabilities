@@ -79,5 +79,5 @@ xfdesktop >/tmp/xfdesktop.log 2>&1 &
 # Wait briefly for WM + AT-SPI readiness before exposing Flask port 5000
 sleep 0.8
 
-cd /opt/osworld_server
-exec python3 /opt/osworld_server/main.py
+cd /home/user
+PYTHONPATH=/opt/osworld_server exec python3 /opt/osworld_server/main.py

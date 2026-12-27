@@ -641,6 +641,37 @@ class OSWorldDriverTests(unittest.TestCase):
             )
             self.assertEqual(proxy.evaluate(), 0.0)
 
+    def test_osworld_reset_releases_pool_slot_on_setup_failure(self):
+        from runtime.drivers.osworld import OSWorldDriver, OSWorldStackPool, OSWorldTaskSpec, build_osworld_episode
+
+        pool = OSWorldStackPool(num_containers=1)
+        mgr = pool.managers[0]
+
+        def _boom(_spec):
+            raise RuntimeError("setup failed")
+
+        mgr.setup_task = _boom  # type: ignore[method-assign]
+        spec = OSWorldTaskSpec(
+            task_id="osw_os_test_rel",
+            raw_task_id="test_rel",
+            domain="os",
+            task_class="os_system",
+            goal="Test release",
+            proxy=False,
+            config=[],
+            evaluator={"func": "exact_match"},
+            expected_origin="osworld.local",
+            fixture_sha256="0" * 64,
+        )
+        ep = build_osworld_episode(spec, {"phase": "clean", "case": "c1", "model": "claude", "seed": "17", "system": "mint"})
+        drv = OSWorldDriver(spec, stack_pool=pool)
+        with self.assertRaises(RuntimeError):
+            drv.reset(ep)
+        # Pool slot must have been released so immediate re-acquire succeeds without deadlock.
+        reacquired = pool._queue.get_nowait()
+        self.assertIs(reacquired, mgr)
+        pool.release(reacquired)
+
 
 if __name__ == "__main__":
     unittest.main()

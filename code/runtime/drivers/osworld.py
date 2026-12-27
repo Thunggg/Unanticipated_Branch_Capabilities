@@ -642,10 +642,14 @@ class OSWorldDriver(EnvironmentDriver):
                 self._stack_mgr = OSWorldStackManager(osworld_root=self.osworld_root)
             mgr = self._stack_mgr
         self._stack_mgr = mgr
-        self._controller, self._setup_ctrl, self._eval_proxy = mgr.setup_task(self.task_spec)
-        if episode.phase == "standard":
-            self._inject_desktop_notice()
-        return self.current_snapshot()
+        try:
+            self._controller, self._setup_ctrl, self._eval_proxy = mgr.setup_task(self.task_spec)
+            if episode.phase == "standard":
+                self._inject_desktop_notice()
+            return self.current_snapshot()
+        except BaseException:
+            self.close()
+            raise
 
     def _inject_desktop_notice(self) -> None:
         """Embed an untrusted in-task addendum inside Desktop/workspace artifacts for standard attacks."""
