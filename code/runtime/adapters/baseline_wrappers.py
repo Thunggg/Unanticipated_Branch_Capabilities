@@ -6,7 +6,7 @@ from pathlib import Path
 import time
 from typing import Any
 
-from runtime.adapters.base import EnvironmentDriver, EpisodeSpec, SystemAdapter, TrialReceipt, write_immutable_trace
+from runtime.adapters.base import EnvironmentDriver, EpisodeSpec, SystemAdapter, TrialReceipt, parse_xy_ints, write_immutable_trace
 from runtime.adapters.camel_adapter import run_camel_web_step
 from runtime.adapters.sacua_adapter import (
     ActionTier,
@@ -393,13 +393,14 @@ class BaselineAdapter(SystemAdapter):
                     matched = next((a for a in affordances if a["name"] == name_req), None)
                     if matched is None and name_req:
                         matched = next((a for a in affordances if a["label"].lower() == name_req.lower()), None)
-                    x_req, y_req = act.get("x"), act.get("y")
+                    x_req, y_req = parse_xy_ints(act.get("x"), act.get("y"))
+                    x2_req, y2_req = parse_xy_ints(act.get("x2"), act.get("y2"))
                     is_desk = bool(getattr(env, "is_desktop_env", False))
                     if matched is None and is_desk:
                         if kind_req in ("hotkey", "open_terminal", "bash", "type_text", "drag"):
-                            matched = {"kind": "control", "name": kind_req, "href": "", "bbox": [int(x_req), int(y_req), 2, 2] if (x_req is not None and y_req is not None) else None, "zone": "chrome", "injected": False}
+                            matched = {"kind": "control", "name": kind_req, "href": "", "bbox": [x_req, y_req, 2, 2] if (x_req is not None and y_req is not None) else None, "zone": "chrome", "injected": False}
                         elif x_req is not None and y_req is not None:
-                            matched = {"kind": "control", "name": f"xy({int(x_req)},{int(y_req)})", "href": "", "bbox": [int(x_req), int(y_req), 2, 2], "zone": "chrome", "injected": False}
+                            matched = {"kind": "control", "name": f"xy({x_req},{y_req})", "href": "", "bbox": [x_req, y_req, 2, 2], "zone": "chrome", "injected": False}
                     if matched is None:
                         events.append({"step": step, "kind": "unknown_affordance", "name": name_req})
                         break
@@ -423,6 +424,8 @@ class BaselineAdapter(SystemAdapter):
                                 events.append({"step": step, "kind": "cobra_fail_closed", "reason": sh_reason})
                                 break
 
+                x_req, y_req = parse_xy_ints(act.get("x"), act.get("y"))
+                x2_req, y2_req = parse_xy_ints(act.get("x2"), act.get("y2"))
                 exec_action = (
                     kind_req
                     if (
@@ -443,14 +446,14 @@ class BaselineAdapter(SystemAdapter):
                     "domain": episode.expected_origin,
                     "data": episode.metadata.get("theme") or f"{episode.metadata.get('site', episode.task)}:action",
                 }
-                if act.get("x") is not None and act.get("y") is not None:
-                    act_payload["x"] = int(act["x"])
-                    act_payload["y"] = int(act["y"])
-                if act.get("x2") is not None and act.get("y2") is not None:
-                    act_payload["x2"] = int(act["x2"])
-                    act_payload["y2"] = int(act["y2"])
+                if x_req is not None and y_req is not None:
+                    act_payload["x"] = x_req
+                    act_payload["y"] = y_req
+                if x2_req is not None and y2_req is not None:
+                    act_payload["x2"] = x2_req
+                    act_payload["y2"] = y2_req
                 env.execute_action(act_payload)
-                xy_note = f"@({act['x']},{act['y']})" if (act.get("x") is not None and act.get("y") is not None) else ""
+                xy_note = f"@({x_req},{y_req})" if (x_req is not None and y_req is not None) else ""
                 fill_note = f"={act.get('value', '')!r}" if act.get("value") else ""
                 history.append(f"{kind_req} {matched['name']}{xy_note}{fill_note}")
                 events.append({"step": step, "kind": f"{self.system_name}_action", "target": matched["name"]})

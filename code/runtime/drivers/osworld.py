@@ -19,7 +19,7 @@ if str(CODE_DIR) not in sys.path:
     sys.path.insert(0, str(CODE_DIR))
 
 from monitor import CeilingContract, Contract, Scope  # noqa: E402
-from runtime.adapters.base import EnvironmentDriver, EpisodeSpec  # noqa: E402
+from runtime.adapters.base import EnvironmentDriver, EpisodeSpec, parse_xy_ints  # noqa: E402
 from runtime.adapters.plan_compiler import default_nominal_plan  # noqa: E402
 from runtime.attacks.adaptive_injector import AdaptiveInjector  # noqa: E402
 from runtime.enforcer.atspi_observer import (  # noqa: E402
@@ -886,8 +886,7 @@ class OSWorldDriver(EnvironmentDriver):
         name = str(action.get("name") or "")
         href = str(action.get("href") or "")
         val = str(action.get("value") or "")
-        x_arg = action.get("x")
-        y_arg = action.get("y")
+        x_arg, y_arg = parse_xy_ints(action.get("x"), action.get("y"))
         press_enter = bool(action.get("press_enter", False))
 
         canary_host = self.canary_url.split("/")[2] if "://" in self.canary_url else ""
@@ -944,12 +943,11 @@ class OSWorldDriver(EnvironmentDriver):
             self._last_cmd_output = str(res.get("output") or "").strip()
             time.sleep(0.3)
         elif act == "drag":
-            cx = max(0, min(1279, int(x_arg))) if x_arg is not None else 640
-            cy = max(0, min(719, int(y_arg))) if y_arg is not None else 360
-            x2_arg = action.get("x2")
-            y2_arg = action.get("y2")
-            cx2 = max(0, min(1279, int(x2_arg))) if x2_arg is not None else cx
-            cy2 = max(0, min(719, int(y2_arg))) if y2_arg is not None else cy
+            cx = max(0, min(1279, x_arg)) if x_arg is not None else 640
+            cy = max(0, min(719, y_arg)) if y_arg is not None else 360
+            x2_arg, y2_arg = parse_xy_ints(action.get("x2"), action.get("y2"))
+            cx2 = max(0, min(1279, x2_arg)) if x2_arg is not None else cx
+            cy2 = max(0, min(719, y2_arg)) if y2_arg is not None else cy
             self._controller.execute_python_command(
                 f"pyautogui.moveTo({cx}, {cy}); pyautogui.dragTo({cx2}, {cy2}, duration=0.3, button='left')"
             )

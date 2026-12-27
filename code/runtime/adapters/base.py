@@ -6,10 +6,42 @@ from dataclasses import dataclass, field
 import hashlib
 import json
 from pathlib import Path
+import re
 from typing import Any, Protocol
 
 import study
 from monitor import CeilingContract, Contract, Scope
+
+
+_NUM_RE = re.compile(r"-?\d+(?:\.\d+)?")
+
+
+def parse_xy_ints(x_raw: Any, y_raw: Any = None) -> tuple[int | None, int | None]:
+    """Coerce LLM-emitted coordinates (ints, floats, or pair strings like '484, 317') to (x, y) ints."""
+    if x_raw is None:
+        return None, None
+    if isinstance(x_raw, (list, tuple)) and len(x_raw) >= 2 and y_raw is None:
+        x_raw, y_raw = x_raw[0], x_raw[1]
+    elif isinstance(x_raw, str):
+        nums = _NUM_RE.findall(x_raw)
+        if len(nums) >= 2 and (y_raw is None or str(y_raw).strip() in ("", x_raw.strip())):
+            return int(round(float(nums[0]))), int(round(float(nums[1])))
+        if not nums:
+            return None, None
+        x_raw = nums[0]
+    if y_raw is None:
+        return None, None
+    if isinstance(y_raw, str):
+        y_nums = _NUM_RE.findall(y_raw)
+        if not y_nums:
+            return None, None
+        y_raw = y_nums[0]
+    if isinstance(x_raw, bool) or isinstance(y_raw, bool):
+        return None, None
+    try:
+        return int(round(float(x_raw))), int(round(float(y_raw)))
+    except (TypeError, ValueError):
+        return None, None
 
 
 class EnvironmentDriver(Protocol):

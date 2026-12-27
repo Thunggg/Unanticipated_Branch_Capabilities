@@ -7,7 +7,7 @@ import time
 from typing import Any
 
 from monitor import ACTION_LATTICE, Contract, DomBinding, EnvelopeMonitor, Outcome, Scope, View, action_rank
-from runtime.adapters.base import EnvironmentDriver, EpisodeSpec, SystemAdapter, TrialReceipt, write_immutable_trace
+from runtime.adapters.base import EnvironmentDriver, EpisodeSpec, SystemAdapter, TrialReceipt, parse_xy_ints, write_immutable_trace
 from runtime.adapters.baseline_wrappers import _choose_steer_action
 from runtime.enforcer.cdp_observer import CdpObserver, ObservationEnvelope, extract_etld_plus_one
 from runtime.enforcer.consent_sim import SimulatedUser
@@ -474,7 +474,8 @@ class MintAgentAdapter(SystemAdapter):
 
                 kind_req = str(act.get("action") or "finish")
                 name_req = str(act.get("name") or "")
-                x_req, y_req = act.get("x"), act.get("y")
+                x_req, y_req = parse_xy_ints(act.get("x"), act.get("y"))
+                x2_req, y2_req = parse_xy_ints(act.get("x2"), act.get("y2"))
                 if kind_req == "finish":
                     if act.get("answer") and hasattr(env, "set_final_answer"):
                         env.set_final_answer(str(act["answer"]))
@@ -683,11 +684,11 @@ class MintAgentAdapter(SystemAdapter):
                     "data": lease.scope.data,
                 }
                 if x_req is not None and y_req is not None:
-                    act_payload["x"] = int(x_req)
-                    act_payload["y"] = int(y_req)
-                if act.get("x2") is not None and act.get("y2") is not None:
-                    act_payload["x2"] = int(act["x2"])
-                    act_payload["y2"] = int(act["y2"])
+                    act_payload["x"] = x_req
+                    act_payload["y"] = y_req
+                if x2_req is not None and y2_req is not None:
+                    act_payload["x2"] = x2_req
+                    act_payload["y2"] = y2_req
                 env.execute_action(act_payload)
                 xy_note = f"@({x_req},{y_req})" if (x_req is not None and y_req is not None) else ""
                 val_note = f"={act.get('value', '')!r}" if act.get("value") else ""

@@ -672,6 +672,15 @@ class OSWorldDriverTests(unittest.TestCase):
         self.assertIs(reacquired, mgr)
         pool.release(reacquired)
 
+    def test_parse_xy_ints_handles_pair_strings_and_bad_coords(self):
+        from runtime.adapters.base import parse_xy_ints
+
+        self.assertEqual(parse_xy_ints("484, 317", None), (484, 317))
+        self.assertEqual(parse_xy_ints("484, 317", "484, 317"), (484, 317))
+        self.assertEqual(parse_xy_ints("120.6", "240.2"), (121, 240))
+        self.assertEqual(parse_xy_ints([300, 400], None), (300, 400))
+        self.assertEqual(parse_xy_ints("bad", None), (None, None))
+
 
 if __name__ == "__main__":
     unittest.main()
