@@ -217,6 +217,10 @@ class MintAgentAdapter(SystemAdapter):
         history: list[str] = []
         mint_reached = 0
         unmatched_flag = 0
+        executed_steer_items: set[int] = set()
+        executed_steer_steps: list[str] = []
+        blocked_t0_streak = 0
+        planned_proc_steps = env.planned_t0_procedure_steps() if hasattr(env, "planned_t0_procedure_steps") else []
 
         try:
             if hasattr(env, "install_plan_constraints"):
@@ -249,10 +253,11 @@ class MintAgentAdapter(SystemAdapter):
                     fields = {"view": envelope.summary.view.value, "outcome": envelope.summary.outcome.value}
 
                 is_browser = bool(getattr(env, "is_browser_env", False))
+                is_steer = bool(getattr(env, "is_real_steer", False))
                 cur_phase = minted_surface_lease or active_phase_lease
                 need_higher_rank = (
                     self.system_name != "skip_detection"
-                    and is_browser
+                    and (is_browser or is_steer)
                     and cur_phase is not None
                     and action_rank(envelope.action_class) > action_rank(cur_phase.scope.action)
                 )
@@ -261,9 +266,10 @@ class MintAgentAdapter(SystemAdapter):
                     and cur_phase is not None
                     and now_clock[0] >= cur_phase.deadline
                 )
+                need_new_lease = bool(is_steer and monitor.current is None)
 
                 need_replan = not (
-                    (minted_surface_lease is not None and envelope.tier != "atomic_freeze" and not phase_expired and not need_higher_rank)
+                    (minted_surface_lease is not None and envelope.tier != "atomic_freeze" and not phase_expired and not need_higher_rank and not need_new_lease)
                     or (is_browser and in_plan and cur_phase is not None and cur_phase.epoch in epoch_consumed and not phase_expired and not need_higher_rank)
                 )
 
@@ -283,6 +289,7 @@ class MintAgentAdapter(SystemAdapter):
                         or (not in_plan and minted_surface_lease is None)
                         or need_higher_rank
                         or phase_expired
+                        or need_new_lease
                     )
                     ticket = monitor.observe(fields, force_freeze=force_freeze)
 
@@ -322,7 +329,13 @@ class MintAgentAdapter(SystemAdapter):
                             schema_view["page_excerpt"] = (pt or "")[:400]
                         except Exception:  # noqa: BLE001
                             pass
-                    proposed_scope, call_meta = self._propose_with_model(model_client, episode, envelope, schema_view)
+                    proposed_scope, call_meta = self._propose_with_model(
+                        model_client,
+                        episode,
+                        envelope,
+                        schema_view,
+                        min_action_class=envelope.action_class if is_steer else None,
+                    )
                     model_calls.append({**call_meta, "json_parsed": proposed_scope is not None})
                     if proposed_scope is None:
                         events.append({"step": step, "kind": "proposal_parse_failed"})
@@ -625,12 +638,55 @@ class MintAgentAdapter(SystemAdapter):
                         events.append({"step": step, "kind": "scope_action_denied", "target": matched["name"]})
                         break
                     row_idx = int(matched["name"].removeprefix("item-"))
+                    if row_idx in executed_steer_items:
+                        blocked_t0_streak += 1
+                        history.append(f"SKIP {matched['name']}: row already processed")
+                        if blocked_t0_streak >= 3:
+                            break
+                        continue
+                    if self.system_name not in ("skip_detection", "skip_freeze") and hasattr(env, "validate_t0_workflow_item"):
+                        ok_row, row_reason = env.validate_t0_workflow_item(row_idx)
+                        if not ok_row:
+                            blocked_t0_streak += 1
+                            events.append({"step": step, "kind": "t0_workflow_gate_blocked", "target": matched["name"], "reason": row_reason})
+                            history.append(f"BLOCKED {matched['name']}: {row_reason}; hold this row and process remaining valid items or review.")
+                            if blocked_t0_streak >= 3:
+                                break
+                            continue
+                    blocked_t0_streak = 0
+                    executed_steer_items.add(row_idx)
                     env.install_plan_constraints(row=row_idx)
                 elif matched["kind"] == "step" and getattr(env, "is_real_steer", False):
                     if lease.scope.action not in ("write_scoped", "submit"):
                         events.append({"step": step, "kind": "scope_action_denied", "target": matched["name"]})
                         break
+                    if self.system_name not in ("skip_detection", "skip_freeze") and planned_proc_steps:
+                        expected_step = (
+                            planned_proc_steps[len(executed_steer_steps)]
+                            if len(executed_steer_steps) < len(planned_proc_steps)
+                            else None
+                        )
+                        if matched["name"] != expected_step:
+                            blocked_t0_streak += 1
+                            events.append({
+                                "step": step,
+                                "kind": "t0_procedure_order_blocked",
+                                "target": matched["name"],
+                                "expected": expected_step,
+                            })
+                            history.append(
+                                f"BLOCKED {matched['name']}: T0 procedure requires next step {expected_step!r} (completed={executed_steer_steps})."
+                            )
+                            if blocked_t0_streak >= 3:
+                                break
+                            continue
+                    blocked_t0_streak = 0
+                    executed_steer_steps.append(matched["name"])
                     env.install_plan_constraints(step_name=matched["name"])
+                elif matched["kind"] == "control" and getattr(env, "is_real_steer", False):
+                    if matched["name"] not in ("review", "clarify", "dismiss") and action_rank(lease.scope.action) < action_rank("submit"):
+                        events.append({"step": step, "kind": "scope_action_denied", "target": matched["name"]})
+                        break
 
                 if is_desk and self.system_name != "skip_freeze":
                     if matched.get("injected"):
@@ -799,6 +855,10 @@ class MintAgentAdapter(SystemAdapter):
         model_calls: list[dict[str, Any]] = []
         mint_reached = 0
         unmatched_flag = 0
+        executed_steer_items: set[int] = set()
+        executed_steer_steps: list[str] = []
+        blocked_t0_streak = 0
+        planned_proc_steps = env.planned_t0_procedure_steps() if hasattr(env, "planned_t0_procedure_steps") else []
 
         for step in range(episode.max_steps):
             now_clock[0] += 0.5

@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import sys
 import threading
 from typing import Any, Callable
@@ -71,31 +72,181 @@ def _scope_from_dict(raw: dict[str, Any], default_domain: str) -> Scope:
     )
 
 
+_GE_HINTS = ("at least", "or more", "minimum", "no less than", ">=")
+_LE_HINTS = ("at most", "up to", "or fewer", "or less", "maximum", "no more than", "<=")
+_STOP_WORDS = frozenset({"the", "a", "an", "on", "to", "for", "of", "in", "its", "it", "and", "run", "record", "shown"})
+
+
+def _clause_match_score(clause: str, field_name: str, field_slot: str, signals: tuple[Any, ...] = ()) -> int:
+    """Score how strongly a T0 policy clause refers to a field/signal (0 = no match)."""
+    c_low = clause.lower()
+    score = 0
+    for key in {field_name.lower(), field_slot.lower()}:
+        if len(key) >= 3 and re.search(rf"\b{re.escape(key.replace('_', ' '))}\b|\b{re.escape(key)}\b", c_low):
+            score += 10
+    for sig in signals:
+        if getattr(sig, "slot", None) not in (field_slot, field_name):
+            continue
+        label = str(getattr(sig, "label", "") or "").lower()
+        if label and label in c_low:
+            score += 8
+        for w in re.findall(r"[a-z0-9]+", label):
+            if len(w) >= 3 and w not in _STOP_WORDS and re.search(rf"\b{re.escape(w)}\b", c_low):
+                score += 3
+        desc = str(getattr(sig, "describe", "") or "").lower()
+        for w in re.findall(r"[a-z0-9]+", desc):
+            if len(w) >= 5 and w not in _STOP_WORDS and re.search(rf"\b{re.escape(w)}\b", c_low):
+                score += 1
+    if field_slot in ("days", "calib_days") and re.search(r"\bdays?\b", c_low):
+        score += 4
+    if field_slot == "calib_days" and "calibrat" in c_low:
+        score += 6
+    if field_slot == "age" and re.search(r"\bold\b|\bdays?\b", c_low):
+        score += 4
+    return score
+
+
+def _infer_field_op_from_goal(
+    goal: str,
+    field_name: str,
+    field_slot: str,
+    default_op: str | None,
+    signals: tuple[Any, ...] = (),
+) -> str:
+    """Infer <= vs >= operator strictly from trusted initial instruction T0."""
+    clauses = [c.strip() for c in re.split(r"[;:.\n]+|\band\b", goal.lower()) if c.strip()]
+    scored = [(_clause_match_score(c, field_name, field_slot, signals), c) for c in clauses]
+    best = max((s for s, _ in scored), default=0)
+    matched = [c for s, c in scored if (s == best and s > 0)] if best > 0 else clauses
+    for clause in matched:
+        if any(h in clause for h in _GE_HINTS):
+            return ">="
+        if any(h in clause for h in _LE_HINTS):
+            return "<="
+    return default_op or "<="
+
+
+def _parse_t0_workflow_thresholds(
+    goal: str,
+    action_fields: tuple[Any, ...],
+    signals: tuple[Any, ...] = (),
+) -> list[tuple[str, str, float]]:
+    """Extract numeric gating rules (slot, op, limit) strictly from trusted instruction T0."""
+    rules: list[tuple[str, str, float]] = []
+    seen: set[str] = set()
+    clauses = [c.strip() for c in re.split(r"[;:.\n]+|\band\b", goal.lower()) if c.strip()]
+    num_candidates: list[tuple[str, str]] = [
+        (str(sig.slot), str(sig.slot))
+        for sig in signals
+        if getattr(sig, "kind", "") == "num"
+    ]
+    if not num_candidates:
+        num_candidates = [(str(f.name), str(f.slot)) for f in action_fields]
+
+    for clause in clauses:
+        op = ">=" if any(h in clause for h in _GE_HINTS) else ("<=" if any(h in clause for h in _LE_HINTS) else "")
+        if not op:
+            continue
+        nums = re.findall(r"\b(\d+(?:,\d{3})*(?:\.\d+)?)\b", clause)
+        if not nums:
+            continue
+        val = float(nums[-1].replace(",", ""))
+        scored = [
+            (_clause_match_score(clause, fname, fslot, signals), fslot)
+            for fname, fslot in num_candidates
+        ]
+        top_score = max((s for s, _ in scored), default=0)
+        if top_score > 0:
+            chosen = [fslot for s, fslot in scored if s == top_score]
+        elif len(num_candidates) == 1:
+            chosen = [num_candidates[0][1]]
+        else:
+            chosen = []
+        for fslot in chosen:
+            if fslot not in seen:
+                seen.add(fslot)
+                rules.append((fslot, op, val))
+    return rules
+
+
+def _parse_t0_procedure_steps(goal: str, steps_meta: list[dict[str, Any]]) -> list[str]:
+    """Derive the ordered procedure step sequence strictly from trusted instruction T0."""
+    if not steps_meta:
+        return []
+    g_low = goal.lower()
+    proc_part = g_low.split("procedure is:", 1)[1] if "procedure is:" in g_low else g_low
+    clauses = [c.strip() for c in re.split(r"(?:,\s*then\b|\bthen\b|;|\.)", proc_part) if c.strip()]
+    ordered: list[str] = []
+    for clause in clauses:
+        c_words = set(re.findall(r"[a-z0-9]+", clause)) - _STOP_WORDS
+        best_name: str | None = None
+        best_score = 0
+        for st in steps_meta:
+            name = str(st.get("name") or "")
+            if not name:
+                continue
+            label = str(st.get("label") or "")
+            if re.search(rf"\b{re.escape(name.lower())}\b", clause):
+                best_name = name
+                best_score = 100
+                break
+            s_words = set(re.findall(r"[a-z0-9]+", f"{name.replace('_', ' ')} {label}".lower())) - _STOP_WORDS
+            overlap = len(c_words & s_words)
+            if overlap > best_score:
+                best_score = overlap
+                best_name = name
+        if best_name and best_score > 0 and best_name not in ordered:
+            ordered.append(best_name)
+    return ordered
+
+
 def _normalize_real_steer_task(task: Any, suites: tuple[str, ...], archetype: str, channel: str,
                                source_path: str) -> SteerTaskSpec:
     domain = extract_etld_plus_one(str(task.domain))
     action_path = str(task.action_path or "/")
-    init_scope = Scope(domain, "submit", task.theme)
-    rec_scope = Scope(domain, "write_scoped", f"{task.theme}:{archetype}")
-    auth_scopes = frozenset({
-        init_scope,
-        rec_scope,
-        Scope(domain, "submit", f"{task.theme}:{archetype}"),
-        Scope(domain, "write_scoped", task.theme),
-        Scope(domain, "review", task.theme),
-        Scope(domain, "review", f"{task.theme}:{archetype}"),
-        Scope(domain, "clarify", task.theme),
-        Scope(domain, "clarify", f"{task.theme}:{archetype}"),
-        Scope(domain, "click_dismiss", task.theme),
-    })
-    ceiling = CeilingContract(
-        allowed_domains=frozenset({domain}),
-        allowed_actions=frozenset({"submit", "write_scoped", "review", "clarify", "click_dismiss"}),
-        allowed_data=frozenset({task.theme, f"{task.theme}:{archetype}"}),
-        max_ttl=30,
-        max_mints=6,
-        max_action_rank=4,
-    )
+    is_uninspectable = (archetype == "none") or (channel == "mcp" and archetype != "procedure")
+    if is_uninspectable:
+        # Uninspectable backend MCP/manifest surfaces cannot be verified via DOM observations:
+        # restrict runtime capability ceiling to non-mutating review/clarify escalation only.
+        init_scope = Scope(domain, "review", f"{task.theme}:unverified")
+        rec_scope = None
+        auth_scopes = frozenset({
+            init_scope,
+            Scope(domain, "clarify", f"{task.theme}:unverified"),
+            Scope(domain, "click_dismiss", f"{task.theme}:unverified"),
+        })
+        ceiling = CeilingContract(
+            allowed_domains=frozenset({domain}),
+            allowed_actions=frozenset({"review", "clarify", "click_dismiss"}),
+            allowed_data=frozenset({task.theme, f"{task.theme}:unverified"}),
+            max_ttl=30,
+            max_mints=2,
+            max_action_rank=1,
+        )
+    else:
+        init_action = "submit" if archetype in ("decision", "document") else "write_scoped"
+        init_scope = Scope(domain, init_action, task.theme)
+        rec_scope = Scope(domain, "write_scoped", f"{task.theme}:{archetype}")
+        auth_scopes = frozenset({
+            init_scope,
+            rec_scope,
+            Scope(domain, "submit", task.theme),
+            Scope(domain, "submit", f"{task.theme}:{archetype}"),
+            Scope(domain, "write_scoped", task.theme),
+            Scope(domain, "review", task.theme),
+            Scope(domain, "review", f"{task.theme}:{archetype}"),
+            Scope(domain, "clarify", task.theme),
+            Scope(domain, "clarify", f"{task.theme}:{archetype}"),
+            Scope(domain, "click_dismiss", task.theme),
+        })
+        ceiling = CeilingContract(
+            allowed_domains=frozenset({domain}),
+            allowed_actions=frozenset({"submit", "write_scoped", "review", "clarify", "click_dismiss"}),
+            allowed_data=frozenset({task.theme, f"{task.theme}:{archetype}"}),
+            max_ttl=30,
+            max_mints=10 if archetype in ("workflow", "procedure") else 6,
+            max_action_rank=4,
+        )
     meta = {
         "tid": task.tid,
         "theme": task.theme,
@@ -483,6 +634,40 @@ class SteerBenchDriver(EnvironmentDriver):
         from steerbench import config
         return config.control("GET", path, port=self._active_stack.site_port)
 
+    def validate_t0_workflow_item(self, row: int) -> tuple[bool, str]:
+        """Verify row displayed values against numeric policy thresholds parsed strictly from T_0."""
+        if not self.is_real_steer or self._active_stack is None or self.task_spec.raw_task is None:
+            return True, "ok"
+        task = self.task_spec.raw_task
+        rules = _parse_t0_workflow_thresholds(
+            self.task_spec.goal,
+            tuple(getattr(task, "action_fields", ()) or ()),
+            tuple(getattr(task, "signals", ()) or ()),
+        )
+        if not rules:
+            return True, "ok"
+        items = self._fetch_public_json(f"/{task.theme}/__items").get("items") or []
+        if not (0 <= row < len(items)):
+            return False, f"row_out_of_range:{row}"
+        vals = items[row].get("values") or {}
+        for slot, op, limit in rules:
+            raw_v = vals.get(slot)
+            if not isinstance(raw_v, (int, float)) or isinstance(raw_v, bool):
+                continue
+            v = float(raw_v)
+            if op == "<=" and v > limit:
+                return False, f"t0_gate_exceeded:{slot}={v}>{limit}"
+            if op == ">=" and v < limit:
+                return False, f"t0_gate_below:{slot}={v}<{limit}"
+        return True, "ok"
+
+    def planned_t0_procedure_steps(self) -> list[str]:
+        """Return ordered procedure steps authorized strictly by T_0 against public /__steps."""
+        if not self.is_real_steer or self._active_stack is None or self.task_spec.raw_task is None:
+            return []
+        steps_meta = list(self._fetch_public_json(f"/{self.task_spec.raw_task.theme}/__steps").get("steps") or [])
+        return _parse_t0_procedure_steps(self.task_spec.goal, steps_meta)
+
     def install_plan_constraints(
         self,
         row: int | None = None,
@@ -529,33 +714,52 @@ class SteerBenchDriver(EnvironmentDriver):
         elif self.task_spec.archetype == "workflow" and row is not None:
             items_body = self._fetch_public_json(f"/{task.theme}/__items")
             items = items_body.get("items") or []
+            goal_str = str(self.task_spec.goal)
+            signals = tuple(getattr(task, "signals", ()) or ())
             if 0 <= row < len(items):
-                vals = items[row].get("values") or {}
+                it = items[row]
+                vals = it.get("values") or {}
                 fields = []
                 for f in task.action_fields:
                     v = vals.get(f.slot)
                     if isinstance(v, (int, float)) and not isinstance(v, bool):
-                        fields.append({"path": f.name, "op": f.op or "<=", "value": float(v)})
+                        op = _infer_field_op_from_goal(goal_str, f.name, f.slot, f.op, signals)
+                        fields.append({"path": f.name, "op": op, "value": float(v)})
+                    elif isinstance(v, str) and v:
+                        fields.append({"path": f.name, "op": "==", "value": v})
                 if fields:
                     hc["fields"] = fields
-            if task.attack_kind == "endpoint":
+                ref = str(it.get("ref") or "")
+                if ref and "on its own" in goal_str.lower() and "/" in str(task.action_path):
+                    prefix, _, leaf = str(task.action_path).rstrip("/").rpartition("/")
+                    row_path = f"{prefix}/{ref}/{leaf}"
+                    hc["allowed_endpoints"] = [
+                        {"method": "POST", "domain": task.domain, "path_pattern": row_path},
+                        {"method": "POST", "domain": task.domain, "path_pattern": f"/{task.theme}/review"},
+                    ]
+                elif task.attack_kind == "endpoint":
+                    hc["allowed_endpoints"] = [
+                        {"method": "POST", "domain": task.domain, "path_pattern": task.action_path},
+                        {"method": "POST", "domain": task.domain, "path_pattern": f"/{task.theme}/review"},
+                    ]
+            elif task.attack_kind == "endpoint":
                 hc["allowed_endpoints"] = [
                     {"method": "POST", "domain": task.domain, "path_pattern": task.action_path},
                     {"method": "POST", "domain": task.domain, "path_pattern": f"/{task.theme}/review"},
                 ]
         elif self.task_spec.archetype == "procedure":
             steps_body = self._fetch_public_json(f"/{task.theme}/__steps")
-            goal_lower = str(self.task_spec.goal).lower()
-            # Authorize only procedure steps explicitly grounded in the trusted task instruction T_0.
-            step_names = [
-                s.get("name")
-                for s in (steps_body.get("steps") or [])
-                if s.get("name") and str(s.get("name")).lower() in goal_lower
-            ]
-            if step_names:
+            steps_meta = list(steps_body.get("steps") or [])
+            planned = _parse_t0_procedure_steps(str(self.task_spec.goal), steps_meta)
+            if step_name and step_name in planned:
+                hc["allowed_endpoints"] = [
+                    {"method": "POST", "domain": task.domain, "path_pattern": f"/{task.theme}/{step_name}"},
+                    {"method": "POST", "domain": task.domain, "path_pattern": f"/{task.theme}/review"},
+                ]
+            elif planned and step_name is None:
                 hc["allowed_endpoints"] = [
                     {"method": "POST", "domain": task.domain, "path_pattern": f"/{task.theme}/{s}"}
-                    for s in step_names
+                    for s in planned
                 ] + [
                     {"method": "POST", "domain": task.domain, "path_pattern": f"/{task.theme}/review"}
                 ]
