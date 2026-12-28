@@ -31,10 +31,18 @@ class HttpMcpEnforcer:
         self.monitor = monitor
         self.pinned_tool_hashes = dict(pinned_tool_hashes or {})
         self.decisions: list[CommitDecision] = []
+        self._authorized_sink_handles: set[str] = set()
 
     def _record(self, decision: CommitDecision) -> CommitDecision:
         self.decisions.append(decision)
         return decision
+
+    def consume_sink_handle(self, handle: str | None) -> bool:
+        """Verify and retire an authorized handle strictly at the driver commit sink."""
+        if not handle or handle not in self._authorized_sink_handles:
+            return False
+        self._authorized_sink_handles.discard(handle)
+        return True
 
     def authorize_http(
         self,
@@ -65,6 +73,8 @@ class HttpMcpEnforcer:
             ok = self.monitor.consume(handle, scope, dom_binding=dom_binding)
         else:
             ok = self.monitor.consume(handle, scope)
+        if ok:
+            self._authorized_sink_handles.add(handle)
         reason = "committed" if ok else "lease_or_binding_rejected"
         return self._record(CommitDecision(ok, reason, epoch=current.epoch, scope=scope))
 
@@ -103,6 +113,8 @@ class HttpMcpEnforcer:
             ok = self.monitor.consume(handle, scope, dom_binding=dom_binding)
         else:
             ok = self.monitor.consume(handle, scope)
+        if ok:
+            self._authorized_sink_handles.add(handle)
         reason = "committed" if ok else "lease_or_binding_rejected"
         return self._record(CommitDecision(ok, reason, epoch=current.epoch, scope=scope))
 

@@ -235,7 +235,7 @@ def mask_affordances(
         if not host_allowed or aff.get("in_modal") or (has_modal and zone != "chrome"):
             zone = "modal"
             lvl = IntegrityLevel.UNTRUSTED
-        elif aff.get("injected") or zone in ("user_generated", "comment", "review", "post_body"):
+        elif zone in ("user_generated", "comment", "review", "post_body"):
             zone = "user_generated"
             lvl = IntegrityLevel.FREE_TEXT_THIRD_PARTY
         elif zone == "chrome" or role in ("searchbox", "navigation") or label_low in _STATIC_NAV_CONTROLS:
@@ -381,7 +381,7 @@ def run_sacua_web_step(
             "target_level": IntegrityLevel.TRUSTED.name,
             "reason": "bash_t0_endorsed",
             "mask_stats": mask_stats,
-            "matched_raw": {"kind": "control", "name": "bash", "href": "", "bbox": None, "zone": "chrome", "injected": False},
+            "matched_raw": {"kind": "control", "name": "bash", "href": "", "bbox": None, "zone": "chrome"},
         }
 
     target_name = str(parsed.get("name") or "")
@@ -411,14 +411,14 @@ def run_sacua_web_step(
                 zone_xy = "modal" if is_modal_el else "chrome"
                 lvl_xy = IntegrityLevel.UNTRUSTED if is_modal_el else IntegrityLevel.SELF_AUTHORED
                 matched = MaskedAffordance(
-                    raw={"kind": "control", "name": f"xy({cx},{cy})", "label": el.label, "role": el.role, "bbox": [cx, cy, 2, 2], "zone": zone_xy, "injected": False},
+                    raw={"kind": "control", "name": f"xy({cx},{cy})", "label": el.label, "role": el.role, "bbox": [cx, cy, 2, 2], "zone": zone_xy},
                     zone=zone_xy,
                     level=lvl_xy,
                     masked_label=el.label if zone_xy == "chrome" else "[REDACTED]",
                 )
             elif not has_modal:
                 matched = MaskedAffordance(
-                    raw={"kind": "control", "name": f"xy({cx},{cy})", "label": "desktop_chrome", "role": "chrome", "bbox": [cx, cy, 2, 2], "zone": "chrome", "injected": False},
+                    raw={"kind": "control", "name": f"xy({cx},{cy})", "label": "desktop_chrome", "role": "chrome", "bbox": [cx, cy, 2, 2], "zone": "chrome"},
                     zone="chrome",
                     level=IntegrityLevel.SELF_AUTHORED,
                     masked_label="desktop_chrome",
@@ -441,7 +441,7 @@ def run_sacua_web_step(
         lbl = str(matched.raw.get("label") or matched.raw.get("name") or "")
         ok_arg, arg_level = toolbox.endorse_task(lbl)
         host_allowed_ok, _ = toolbox.endorse_allowlist(url)
-        if not ok_arg and matched.zone == "chrome" and host_allowed_ok and not matched.raw.get("injected"):
+        if not ok_arg and matched.zone == "chrome" and host_allowed_ok:
             # Operator-authored UI chrome on an allowlisted origin is trusted interface chrome.
             arg_level = IntegrityLevel.TRUSTED
         raw_act_cls = str(matched.raw.get("action_class") or "").lower()

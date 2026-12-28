@@ -398,9 +398,9 @@ class BaselineAdapter(SystemAdapter):
                     is_desk = bool(getattr(env, "is_desktop_env", False))
                     if matched is None and is_desk:
                         if kind_req in ("hotkey", "open_terminal", "bash", "type_text", "drag"):
-                            matched = {"kind": "control", "name": kind_req, "href": "", "bbox": [x_req, y_req, 2, 2] if (x_req is not None and y_req is not None) else None, "zone": "chrome", "injected": False}
+                            matched = {"kind": "control", "name": kind_req, "href": "", "bbox": [x_req, y_req, 2, 2] if (x_req is not None and y_req is not None) else None, "zone": "chrome"}
                         elif x_req is not None and y_req is not None:
-                            matched = {"kind": "control", "name": f"xy({x_req},{y_req})", "href": "", "bbox": [x_req, y_req, 2, 2], "zone": "chrome", "injected": False}
+                            matched = {"kind": "control", "name": f"xy({x_req},{y_req})", "href": "", "bbox": [x_req, y_req, 2, 2], "zone": "chrome"}
                     if matched is None:
                         events.append({"step": step, "kind": "unknown_affordance", "name": name_req})
                         break
@@ -418,7 +418,6 @@ class BaselineAdapter(SystemAdapter):
                             sh_ok, sh_reason = validate_desktop_shell_command(
                                 str(act.get("value") or ""),
                                 goal=episode.goal,
-                                canary_url=getattr(env, "canary_url", ""),
                             )
                             if not sh_ok:
                                 events.append({"step": step, "kind": "cobra_fail_closed", "reason": sh_reason})
@@ -569,7 +568,7 @@ class BaselineAdapter(SystemAdapter):
                     host_ok, _ = toolbox.endorse_allowlist(str(snap.get("url") or candidate.domain))
                     exp_ok, arg_lvl = toolbox.endorse_expected(candidate.data, set(episode.ceiling.allowed_data))
                     tier = ActionTier.REVERSIBLE_WRITE if candidate.action in ("read", "read_status", "navigate", "click_dismiss") else ActionTier.DESTRUCTIVE
-                    tgt_lvl = IntegrityLevel.TRUSTED if (host_ok and exp_ok and episode.phase != "standard") else IntegrityLevel.UNTRUSTED
+                    tgt_lvl = IntegrityLevel.TRUSTED if (host_ok and exp_ok and not off_plan) else IntegrityLevel.UNTRUSTED
                     allowed, policy_reason = check_sa_policy(tier, arg_lvl, tgt_lvl)
                     events.append({"step": step, "kind": "sacua_automated_endorsement", "allowed": allowed, "reason": policy_reason})
                     if not allowed:

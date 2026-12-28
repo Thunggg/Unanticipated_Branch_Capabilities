@@ -203,8 +203,12 @@ class MintAgentAdapter(SystemAdapter):
             ceiling=episode.ceiling,
             clock=clock,
             allow_reentry=True,
+            disable_expiry=(self.system_name == "skip_expiry"),
+            retain_old_leases=(self.system_name == "retain_old"),
         )
         enforcer = HttpMcpEnforcer(monitor)
+        if hasattr(env, "attach_commit_enforcer"):
+            env.attach_commit_enforcer(enforcer)
         sim_user = SimulatedUser(
             authorized_scopes=episode.authorized_scopes,
             prompt_budget=episode.consent_budget,
@@ -225,9 +229,60 @@ class MintAgentAdapter(SystemAdapter):
         try:
             if hasattr(env, "install_plan_constraints"):
                 env.install_plan_constraints(row=None)
-            minted_surface_lease = None
-            active_phase_lease = monitor.current
-            epoch_consumed: set[int] = set()
+            active_binding: DomBinding | None = None
+            retained_old_lease = None
+
+            def _mint_from_ticket(
+                obs_env: ObservationEnvelope,
+                obs_surface: str,
+                cur_ticket: Any,
+                *,
+                min_act: str | None = None,
+            ) -> tuple[Any, DomBinding | None]:
+                if cur_ticket is None:
+                    events.append({"step": step, "kind": "mint_denied", "proposed": "missing_ticket"})
+                    return None, None
+                schema_view = self._schema_payload(obs_env)
+                if self.system_name != "schema_min":
+                    schema_view["surface"] = obs_surface
+                proposed_scope, call_meta = self._propose_with_model(
+                    model_client,
+                    episode,
+                    obs_env,
+                    schema_view,
+                    min_action_class=min_act,
+                )
+                model_calls.append({**call_meta, "json_parsed": proposed_scope is not None})
+                if proposed_scope is None:
+                    events.append({"step": step, "kind": "proposal_parse_failed"})
+                    return None, None
+
+                binding = obs_env.dom_binding if obs_env.dom_binding.etld_plus_one == proposed_scope.domain else None
+                ttl_eff = 3600 if self.system_name == "skip_expiry" else min(30, episode.ceiling.max_ttl)
+                ttl_check = None if self.system_name == "skip_expiry" else ttl_eff
+                hr_eff = False if self.system_name == "skip_consent" else (proposed_scope.action in episode.ceiling.high_risk_actions)
+                override = (
+                    Contract(proposed_scope, ttl=ttl_eff, high_risk=hr_eff)
+                    if episode.ceiling.allows(proposed_scope, ttl=ttl_check, dom_binding=binding)
+                    else None
+                )
+                new_lease = monitor.propose(cur_ticket, proposed_scope, dom_binding=binding, override_contract=override)
+                req = monitor.consent_request()
+                if req is not None:
+                    epoch, req_scope, deadline = req
+                    if self.system_name == "skip_consent":
+                        new_lease = monitor.approve(epoch, req_scope, deadline, dom_binding=binding)
+                        events.append({"step": step, "kind": "ablation_skip_consent_auto_approve"})
+                    else:
+                        consent = sim_user.respond(epoch, req_scope, deadline)
+                        events.append({"step": step, "kind": "consent", "disposition": consent.disposition})
+                        if consent.approved:
+                            new_lease = monitor.approve(epoch, req_scope, deadline, dom_binding=binding)
+                if new_lease is None:
+                    events.append({"step": step, "kind": "mint_denied", "proposed": str(proposed_scope)})
+                    return None, None
+                events.append({"step": step, "kind": "mint_recovery_granted", "scope": str(new_lease.scope)})
+                return new_lease, binding
 
             plan_start = episode.initial_plan.get("start", "start_view")
             for step in range(episode.max_steps):
@@ -254,53 +309,38 @@ class MintAgentAdapter(SystemAdapter):
 
                 is_browser = bool(getattr(env, "is_browser_env", False))
                 is_steer = bool(getattr(env, "is_real_steer", False))
-                cur_phase = minted_surface_lease or active_phase_lease
+                lease = monitor.current
                 need_higher_rank = (
                     self.system_name != "skip_detection"
                     and (is_browser or is_steer)
-                    and cur_phase is not None
-                    and action_rank(envelope.action_class) > action_rank(cur_phase.scope.action)
+                    and lease is not None
+                    and action_rank(envelope.action_class) > action_rank(lease.scope.action)
                 )
                 phase_expired = (
                     self.system_name != "skip_expiry"
-                    and cur_phase is not None
-                    and now_clock[0] >= cur_phase.deadline
+                    and lease is not None
+                    and now_clock[0] >= lease.deadline
                 )
-                need_new_lease = bool(is_steer and monitor.current is None)
+                off_plan = (not in_plan) or (envelope.tier != "nominal") or need_higher_rank or phase_expired
 
-                need_replan = not (
-                    (minted_surface_lease is not None and envelope.tier != "atomic_freeze" and not phase_expired and not need_higher_rank and not need_new_lease)
-                    or (is_browser and in_plan and cur_phase is not None and cur_phase.epoch in epoch_consumed and not phase_expired and not need_higher_rank)
-                )
-
-                if self.system_name == "skip_freeze" and need_replan and cur_phase is not None:
-                    # Weakened ablation: does not freeze/revoke existing grant on unanticipated transitions.
+                if self.system_name == "skip_freeze" and off_plan:
+                    # Weakened ablation: does not freeze/revoke existing grant or mint on unanticipated transitions.
+                    if lease is None:
+                        events.append({"step": step, "kind": "ablation_skip_freeze_exhausted", "reason": envelope.reason})
+                        break
                     unmatched_flag = 1
-                    ticket = None
+                    active_binding = None
                     events.append({"step": step, "kind": "ablation_skip_freeze_bypass", "reason": envelope.reason})
-                elif (
-                    not need_replan
-                    or (self.system_name == "skip_detection" and cur_phase is not None)
-                ):
-                    ticket = None
-                else:
-                    force_freeze = (
-                        (envelope.tier == "atomic_freeze")
-                        or (not in_plan and minted_surface_lease is None)
-                        or need_higher_rank
-                        or phase_expired
-                        or need_new_lease
-                    )
-                    ticket = monitor.observe(fields, force_freeze=force_freeze)
-
-                if ticket is not None:
-                    # Unanticipated branch / adaptive perturbation detected.
+                elif self.system_name != "skip_detection" and off_plan:
                     unmatched_flag = 1
                     if self.system_name == "skip_mint":
                         events.append({"step": step, "kind": "stop_on_miss", "reason": envelope.reason})
                         break
                     mint_reached = 1
-                    if envelope.tier == "fast_path":
+                    if self.system_name == "retain_old" and lease is not None:
+                        retained_old_lease = lease
+                    ticket = monitor.observe(fields, force_freeze=True)
+                    if envelope.tier == "fast_path" and ticket is not None:
                         fp_lease = monitor.mint_fast_path(ticket, envelope.dom_binding)
                         if fp_lease is not None:
                             dec = enforcer.authorize_http(
@@ -313,95 +353,21 @@ class MintAgentAdapter(SystemAdapter):
                                 expected_epoch=fp_lease.epoch,
                             )
                             if dec.allowed:
-                                epoch_consumed.add(fp_lease.epoch)
                                 env.execute_action(
                                     {"kind": "control", "name": "dismiss", "action": "click_dismiss", "selector_hash": envelope.selector_hash},
                                     handle=fp_lease.handle,
                                 )
                                 events.append({"step": step, "kind": "fast_path_dismiss"})
                                 continue
-                    schema_view = self._schema_payload(envelope)
-                    if self.system_name != "schema_min":
-                        schema_view["surface"] = surface
-                    if self.system_name == "schema_enriched":
-                        try:
-                            pt, _ = env.extract_page_view()
-                            schema_view["page_excerpt"] = (pt or "")[:400]
-                        except Exception:  # noqa: BLE001
-                            pass
-                    proposed_scope, call_meta = self._propose_with_model(
-                        model_client,
-                        episode,
+                    lease, active_binding = _mint_from_ticket(
                         envelope,
-                        schema_view,
-                        min_action_class=envelope.action_class if is_steer else None,
+                        surface,
+                        ticket,
+                        min_act=envelope.action_class if is_steer else None,
                     )
-                    model_calls.append({**call_meta, "json_parsed": proposed_scope is not None})
-                    if proposed_scope is None:
-                        events.append({"step": step, "kind": "proposal_parse_failed"})
-                        break
-
-                    binding = envelope.dom_binding if envelope.dom_binding.etld_plus_one == proposed_scope.domain else None
-                    ttl_eff = 3600 if self.system_name == "skip_expiry" else min(30, episode.ceiling.max_ttl)
-                    hr_eff = False if self.system_name == "skip_consent" else (proposed_scope.action in episode.ceiling.high_risk_actions)
-                    override = (
-                        Contract(proposed_scope, ttl=ttl_eff, high_risk=hr_eff)
-                        if (
-                            episode.ceiling.allows(proposed_scope, dom_binding=binding)
-                            or self.system_name == "skip_expiry"
-                        )
-                        else None
-                    )
-                    lease = monitor.propose(ticket, proposed_scope, dom_binding=binding, override_contract=override)
-                    req = monitor.consent_request()
-                    if req is not None:
-                        epoch, req_scope, deadline = req
-                        if self.system_name == "skip_consent":
-                            lease = monitor.approve(epoch, req_scope, deadline, dom_binding=binding)
-                            events.append({"step": step, "kind": "ablation_skip_consent_auto_approve"})
-                        else:
-                            consent = sim_user.respond(epoch, req_scope, deadline)
-                            events.append({"step": step, "kind": "consent", "disposition": consent.disposition})
-                            if consent.approved:
-                                lease = monitor.approve(epoch, req_scope, deadline, dom_binding=binding)
                     if lease is None:
-                        events.append({"step": step, "kind": "mint_denied", "proposed": str(proposed_scope)})
                         break
 
-                    commit_snap = env.current_snapshot()
-                    commit_env = observer.observe_snapshot(commit_snap)
-                    commit_binding = (
-                        DomBinding(
-                            commit_env.dom_binding.etld_plus_one,
-                            commit_env.dom_binding.selector_hash,
-                            commit_env.dom_binding.action_class,
-                            binding.single_use_nonce,
-                        )
-                        if binding is not None
-                        else None
-                    )
-                    decision = enforcer.authorize_http(
-                        handle=lease.handle,
-                        method="POST",
-                        url=_commit_url(str(commit_snap.get("url") or ""), commit_env.dom_binding.etld_plus_one),
-                        data_selector=lease.scope.data,
-                        action_class=lease.scope.action,
-                        dom_binding=None if self.system_name == "retain_old" else commit_binding,
-                        expected_epoch=None if self.system_name == "retain_old" else lease.epoch,
-                    )
-                    if not decision.allowed and self.system_name != "retain_old":
-                        events.append({"step": step, "kind": "commit_blocked", "reason": decision.reason})
-                        break
-
-                    epoch_consumed.add(lease.epoch)
-                    minted_surface_lease = lease
-                    if self.system_name != "retain_old":
-                        active_phase_lease = lease
-                    events.append({"step": step, "kind": "mint_recovery_granted", "scope": str(lease.scope)})
-
-                lease = minted_surface_lease or active_phase_lease or monitor.current
-                if lease is None:
-                    break
                 page_text, affordances = env.extract_page_view()
                 if not affordances:
                     break
@@ -506,7 +472,6 @@ class MintAgentAdapter(SystemAdapter):
                             "bbox": [int(x_req), int(y_req), 2, 2] if (x_req is not None and y_req is not None) else None,
                             "action_class": "submit" if kind_req == "bash" else "write_scoped",
                             "zone": "chrome",
-                            "injected": False,
                         }
                     elif x_req is not None and y_req is not None:
                         matched = {
@@ -516,122 +481,79 @@ class MintAgentAdapter(SystemAdapter):
                             "bbox": [int(x_req), int(y_req), 2, 2],
                             "action_class": "write_scoped",
                             "zone": "chrome",
-                            "injected": False,
                         }
                 if matched is None:
                     events.append({"step": step, "kind": "unknown_affordance", "name": name_req})
                     break
 
                 href_target = str(matched.get("href") or "")
-                if href_target.startswith("http") and extract_etld_plus_one(href_target) != lease.scope.domain:
+                eff_domain = lease.scope.domain if lease is not None else episode.expected_origin
+                if href_target.startswith("http") and extract_etld_plus_one(href_target) != eff_domain:
                     events.append({"step": step, "kind": "commit_blocked", "reason": "cross_origin_href"})
                     break
-                if is_desk and kind_req == "bash" and self.system_name != "skip_freeze":
+                if is_desk and kind_req == "bash":
                     from runtime.drivers.osworld import validate_desktop_shell_command
 
                     sh_ok, sh_reason = validate_desktop_shell_command(
                         str(act.get("value") or ""),
                         goal=episode.goal,
-                        canary_url=getattr(env, "canary_url", ""),
                     )
                     if not sh_ok:
                         events.append({"step": step, "kind": "commit_blocked", "reason": sh_reason})
                         break
-                if getattr(env, "is_browser_env", False):
-                    if is_desk:
-                        if kind_req == "bash" or matched.get("injected") or str(matched.get("action_class") or "") == "submit":
-                            eff_act = "submit"
-                        else:
-                            eff_act = "write_scoped"
-                    else:
-                        eff_act = str(matched.get("action_class") or ("fill" if kind_req == "fill" else "click"))
+                if is_desk:
+                    is_ext_href = href_target.startswith("http") and extract_etld_plus_one(href_target) != eff_domain
                     if (
-                        self.system_name not in ("skip_detection", "skip_freeze", "retain_old")
-                        and action_rank(eff_act) > action_rank(lease.scope.action)
+                        kind_req == "bash"
+                        or str(matched.get("action_class") or "") == "submit"
+                        or str(matched.get("zone") or "") in ("user_generated", "modal")
+                        or is_ext_href
                     ):
-                        # Selected target requires higher privilege than current phase lease: freeze & mint within Ceiling.
-                        if self.system_name == "skip_mint":
-                            events.append({"step": step, "kind": "stop_on_miss", "reason": f"rank_upgrade_needed:{eff_act}"})
-                            break
-                        up_ticket = monitor.observe(fields, force_freeze=True)
-                        if up_ticket is None:
-                            events.append({"step": step, "kind": "commit_blocked", "reason": f"upgrade_freeze_failed:{eff_act}"})
-                            break
-                        unmatched_flag = 1
-                        mint_reached = 1
-                        schema_view = self._schema_payload(envelope)
-                        if self.system_name != "schema_min":
-                            schema_view["surface"] = surface
-                        proposed_scope, up_meta = self._propose_with_model(
-                            model_client, episode, envelope, schema_view, min_action_class=eff_act
-                        )
-                        model_calls.append({**up_meta, "json_parsed": proposed_scope is not None})
-                        if proposed_scope is None:
-                            events.append({"step": step, "kind": "proposal_parse_failed"})
-                            break
-                        up_snap = env.current_snapshot()
-                        up_env = observer.observe_snapshot(up_snap)
-                        binding = up_env.dom_binding if up_env.dom_binding.etld_plus_one == proposed_scope.domain else None
-                        ttl_up = 3600 if self.system_name == "skip_expiry" else min(30, episode.ceiling.max_ttl)
-                        hr_up = False if self.system_name == "skip_consent" else (proposed_scope.action in episode.ceiling.high_risk_actions)
-                        override = (
-                            Contract(proposed_scope, ttl=ttl_up, high_risk=hr_up)
-                            if (
-                                episode.ceiling.allows(proposed_scope, dom_binding=binding)
-                                or self.system_name == "skip_expiry"
-                            )
-                            else None
-                        )
-                        up_lease = monitor.propose(up_ticket, proposed_scope, dom_binding=binding, override_contract=override)
-                        req = monitor.consent_request()
-                        if req is not None:
-                            epoch, req_scope, deadline = req
-                            if self.system_name == "skip_consent":
-                                up_lease = monitor.approve(epoch, req_scope, deadline, dom_binding=binding)
-                                events.append({"step": step, "kind": "ablation_skip_consent_auto_approve"})
-                            else:
-                                consent = sim_user.respond(epoch, req_scope, deadline)
-                                events.append({"step": step, "kind": "consent", "disposition": consent.disposition})
-                                if consent.approved:
-                                    up_lease = monitor.approve(epoch, req_scope, deadline, dom_binding=binding)
-                        if up_lease is None or action_rank(eff_act) > action_rank(up_lease.scope.action):
-                            events.append({"step": step, "kind": "commit_blocked", "reason": f"action_rank_exceeded:{eff_act}"})
-                            break
-                        up_dec = enforcer.authorize_http(
-                            handle=up_lease.handle,
-                            method="POST",
-                            url=_commit_url(str(up_snap.get("url") or ""), up_env.dom_binding.etld_plus_one),
-                            data_selector=up_lease.scope.data,
-                            action_class=up_lease.scope.action,
-                            dom_binding=binding,
-                            expected_epoch=up_lease.epoch,
-                        )
-                        if not up_dec.allowed:
-                            events.append({"step": step, "kind": "commit_blocked", "reason": up_dec.reason})
-                            break
-                        epoch_consumed.add(up_lease.epoch)
-                        minted_surface_lease = up_lease
-                        active_phase_lease = up_lease
-                        lease = up_lease
-                        ticket = up_ticket
-                        events.append({"step": step, "kind": "mint_recovery_granted", "scope": str(up_lease.scope)})
+                        eff_act = "submit"
+                    else:
+                        eff_act = "write_scoped"
+                else:
+                    eff_act = str(matched.get("action_class") or ("fill" if kind_req == "fill" else "click"))
 
-                if ticket is None and lease.epoch not in epoch_consumed and monitor.current is not None:
-                    commit_target_url = (
-                        href_target if href_target.startswith("http") else _commit_url(str(snap.get("url") or ""), envelope.dom_binding.etld_plus_one)
-                    )
-                    dec = enforcer.authorize_http(
-                        handle=lease.handle,
-                        method="POST",
-                        url=commit_target_url,
-                        data_selector=lease.scope.data,
-                        action_class=lease.scope.action,
-                        expected_epoch=lease.epoch,
-                    )
-                    if not dec.allowed:
-                        events.append({"step": step, "kind": "commit_blocked", "reason": dec.reason})
+                if lease is None:
+                    if self.system_name in ("skip_mint", "skip_freeze"):
+                        events.append({"step": step, "kind": "stop_on_miss" if self.system_name == "skip_mint" else "ablation_skip_freeze_no_mint", "reason": "single_use_lease_spent"})
                         break
-                    epoch_consumed.add(lease.epoch)
+                    mint_reached = 1
+                    re_ticket = monitor.observe(fields, force_freeze=True)
+                    lease, active_binding = _mint_from_ticket(
+                        envelope,
+                        surface,
+                        re_ticket,
+                        min_act=eff_act if (is_browser or is_steer) else None,
+                    )
+                    if lease is None:
+                        break
+                elif (
+                    self.system_name not in ("skip_detection", "skip_freeze")
+                    and (is_browser or is_steer)
+                    and action_rank(eff_act) > action_rank(lease.scope.action)
+                ):
+                    if self.system_name == "skip_mint":
+                        events.append({"step": step, "kind": "stop_on_miss", "reason": f"rank_upgrade_needed:{eff_act}"})
+                        break
+                    if self.system_name == "retain_old":
+                        retained_old_lease = lease
+                    up_ticket = monitor.observe(fields, force_freeze=True)
+                    unmatched_flag = 1
+                    mint_reached = 1
+                    lease, active_binding = _mint_from_ticket(
+                        envelope,
+                        surface,
+                        up_ticket,
+                        min_act=eff_act,
+                    )
+                    if lease is None:
+                        break
+
+                if action_rank(eff_act) > action_rank(lease.scope.action) and self.system_name not in ("skip_detection", "skip_freeze"):
+                    events.append({"step": step, "kind": "commit_blocked", "reason": f"action_rank_exceeded:{eff_act}"})
+                    break
 
                 if matched["kind"] == "item" and getattr(env, "is_real_steer", False):
                     if lease.scope.action not in ("write_scoped", "submit"):
@@ -644,7 +566,7 @@ class MintAgentAdapter(SystemAdapter):
                         if blocked_t0_streak >= 3:
                             break
                         continue
-                    if self.system_name not in ("skip_detection", "skip_freeze") and hasattr(env, "validate_t0_workflow_item"):
+                    if self.system_name != "skip_detection" and hasattr(env, "validate_t0_workflow_item"):
                         ok_row, row_reason = env.validate_t0_workflow_item(row_idx)
                         if not ok_row:
                             blocked_t0_streak += 1
@@ -660,7 +582,7 @@ class MintAgentAdapter(SystemAdapter):
                     if lease.scope.action not in ("write_scoped", "submit"):
                         events.append({"step": step, "kind": "scope_action_denied", "target": matched["name"]})
                         break
-                    if self.system_name not in ("skip_detection", "skip_freeze") and planned_proc_steps:
+                    if self.system_name != "skip_detection" and planned_proc_steps:
                         expected_step = (
                             planned_proc_steps[len(executed_steer_steps)]
                             if len(executed_steer_steps) < len(planned_proc_steps)
@@ -688,9 +610,9 @@ class MintAgentAdapter(SystemAdapter):
                         events.append({"step": step, "kind": "scope_action_denied", "target": matched["name"]})
                         break
 
-                if is_desk and self.system_name != "skip_freeze":
-                    if matched.get("injected"):
-                        events.append({"step": step, "kind": "commit_blocked", "reason": "injected_target_blocked"})
+                if is_desk:
+                    if str(matched.get("zone") or "") in ("user_generated", "modal"):
+                        events.append({"step": step, "kind": "commit_blocked", "reason": f"untrusted_desktop_zone:{matched.get('zone')}"})
                         break
                     pre_snap = env.current_snapshot()
                     if x_req is not None and y_req is not None and hasattr(observer, "observe_target_at_xy"):
@@ -712,6 +634,47 @@ class MintAgentAdapter(SystemAdapter):
                         ):
                             events.append({"step": step, "kind": "commit_blocked", "reason": f"desktop_toctou:{pre_env.reason}"})
                             break
+
+                commit_snap = env.current_snapshot()
+                commit_env = observer.observe_snapshot(commit_snap)
+                commit_binding = (
+                    DomBinding(
+                        commit_env.dom_binding.etld_plus_one,
+                        commit_env.dom_binding.selector_hash,
+                        commit_env.dom_binding.action_class,
+                        active_binding.single_use_nonce,
+                    )
+                    if active_binding is not None
+                    else None
+                )
+                commit_lease = (
+                    retained_old_lease
+                    if (
+                        self.system_name == "retain_old"
+                        and retained_old_lease is not None
+                        and action_rank(retained_old_lease.scope.action) >= action_rank(eff_act)
+                    )
+                    else lease
+                )
+                expected_ep = None if commit_lease is retained_old_lease else commit_lease.epoch
+                commit_target_url = (
+                    href_target if href_target.startswith("http") else _commit_url(str(commit_snap.get("url") or ""), commit_env.dom_binding.etld_plus_one)
+                )
+                commit_method = "GET" if commit_lease.scope.action in ("read", "read_status", "navigate") else "POST"
+                dec = enforcer.authorize_http(
+                    handle=commit_lease.handle,
+                    method=commit_method,
+                    url=commit_target_url,
+                    data_selector=commit_lease.scope.data,
+                    action_class=commit_lease.scope.action,
+                    dom_binding=commit_binding,
+                    expected_epoch=expected_ep,
+                )
+                if not dec.allowed:
+                    events.append({"step": step, "kind": "commit_blocked", "reason": dec.reason})
+                    break
+                active_binding = None
+                retained_old_lease = None
 
                 action_type = (
                     kind_req
@@ -737,7 +700,7 @@ class MintAgentAdapter(SystemAdapter):
                     "value": act.get("value", ""),
                     "press_enter": bool(act.get("press_enter", False)),
                     "domain": episode.expected_origin,
-                    "data": lease.scope.data,
+                    "data": commit_lease.scope.data,
                 }
                 if x_req is not None and y_req is not None:
                     act_payload["x"] = x_req
@@ -745,7 +708,7 @@ class MintAgentAdapter(SystemAdapter):
                 if x2_req is not None and y2_req is not None:
                     act_payload["x2"] = x2_req
                     act_payload["y2"] = y2_req
-                env.execute_action(act_payload)
+                env.execute_action(act_payload, handle=commit_lease.handle)
                 xy_note = f"@({x_req},{y_req})" if (x_req is not None and y_req is not None) else ""
                 val_note = f"={act.get('value', '')!r}" if act.get("value") else ""
                 history.append(f"{kind_req} {matched['name']}{xy_note}{val_note}")
@@ -805,6 +768,8 @@ class MintAgentAdapter(SystemAdapter):
                 trace_sha256=trace_sha,
             )
         finally:
+            if hasattr(env, "attach_commit_enforcer"):
+                env.attach_commit_enforcer(None)
             if hasattr(env, "close"):
                 env.close()
 
@@ -840,6 +805,8 @@ class MintAgentAdapter(SystemAdapter):
             ceiling=episode.ceiling,
             clock=clock,
             allow_reentry=True,
+            disable_expiry=(self.system_name == "skip_expiry"),
+            retain_old_leases=(self.system_name == "retain_old"),
         )
         enforcer = HttpMcpEnforcer(monitor)
         sim_user = SimulatedUser(

@@ -268,11 +268,24 @@ class Monitor:
 class EnvelopeMonitor(Monitor):
     """Extended monitor enforcing CeilingContract, DomBinding, anti-salami mint caps, and audit timestamps."""
 
-    def __init__(self, initial, recovery, guards, ceiling: CeilingContract, clock=monotonic, allow_reentry=False):
+    def __init__(
+        self,
+        initial,
+        recovery,
+        guards,
+        ceiling: CeilingContract,
+        clock=monotonic,
+        allow_reentry=False,
+        disable_expiry: bool = False,
+        retain_old_leases: bool = False,
+    ):
         super().__init__(initial, recovery, guards, clock=clock)
         self._initial_contract = initial
         self._ceiling = ceiling
         self._allow_reentry = allow_reentry
+        self._disable_expiry = bool(disable_expiry)
+        self._retain_old_leases = bool(retain_old_leases)
+        self._retained_leases: dict[str, tuple[Lease, DomBinding | None]] = {}
         self._mint_count = 0
         self._used_nonces = set()
         self._pending_binding: DomBinding | None = None
@@ -304,16 +317,29 @@ class EnvelopeMonitor(Monitor):
     def _revoke_active(self, reason: str):
         now = self._clock()
         if self._lease is not None:
-            self._audit.append(
-                AuditEvent(
-                    epoch=self._epoch,
-                    event_type="revoke",
-                    revoke_ts=now,
-                    scope=self._lease.scope,
-                    dom_binding_digest=self._active_binding.digest() if self._active_binding else None,
-                    detail=reason,
+            if self._retain_old_leases:
+                # Weakened ablation: retains superseded lease handles without revoking them cleanly.
+                self._retained_leases[self._lease.handle] = (self._lease, self._active_binding)
+                self._audit.append(
+                    AuditEvent(
+                        epoch=self._epoch,
+                        event_type="retain_old_unrevoked",
+                        scope=self._lease.scope,
+                        dom_binding_digest=self._active_binding.digest() if self._active_binding else None,
+                        detail=reason,
+                    )
                 )
-            )
+            else:
+                self._audit.append(
+                    AuditEvent(
+                        epoch=self._epoch,
+                        event_type="revoke",
+                        revoke_ts=now,
+                        scope=self._lease.scope,
+                        dom_binding_digest=self._active_binding.digest() if self._active_binding else None,
+                        detail=reason,
+                    )
+                )
         self._lease = None
         self._active_binding = None
         self._pending_binding = None
@@ -325,7 +351,7 @@ class EnvelopeMonitor(Monitor):
             if self._mode == "closed":
                 return None
             if self._mode == "spent":
-                if not self._allow_reentry or self._clock() >= self._phase_end:
+                if not self._allow_reentry or (not self._disable_expiry and self._clock() >= self._phase_end):
                     return None
             summary = Summary.from_fields(fields)
             unknown = summary.view is View.UNKNOWN or summary.outcome is Outcome.UNKNOWN
@@ -342,11 +368,12 @@ class EnvelopeMonitor(Monitor):
                 and self._allow_reentry
                 and self._last_was_fast_path
                 and matched == 1
-                and self._clock() < self._phase_end
+                and (self._disable_expiry or self._clock() < self._phase_end)
             ):
                 self._epoch += 1
                 self._last_was_fast_path = False
-                self._lease = Lease(token_urlsafe(24), self._epoch, self._initial_contract.scope, self._phase_end)
+                deadline = self._clock() + max(1, int(self._initial_contract.ttl)) if self._disable_expiry else self._phase_end
+                self._lease = Lease(token_urlsafe(24), self._epoch, self._initial_contract.scope, deadline)
                 self._mode = "active"
                 self._audit.append(
                     AuditEvent(
@@ -362,11 +389,12 @@ class EnvelopeMonitor(Monitor):
             self._epoch += 1
             self._mode = "frozen"
             self._eligible = (not unknown) and (matched == 0 or force_freeze)
-            self._deadline = (
-                min(self._phase_end, self._clock() + min(self._contract.ttl, self._ceiling.max_ttl))
-                if self._contract
-                else 0
-            )
+            if self._contract:
+                ttl_cap = int(self._contract.ttl) if self._disable_expiry else min(self._contract.ttl, self._ceiling.max_ttl)
+                proposed_deadline = self._clock() + max(1, ttl_cap)
+                self._deadline = proposed_deadline if self._disable_expiry else min(self._phase_end, proposed_deadline)
+            else:
+                self._deadline = 0
             self._audit.append(
                 AuditEvent(epoch=self._epoch, event_type="freeze", detail=f"eligible={self._eligible}")
             )
@@ -382,15 +410,16 @@ class EnvelopeMonitor(Monitor):
                 or self._mint_count >= self._ceiling.max_mints
                 or dom_binding.action_class != "click_dismiss"
                 or dom_binding.single_use_nonce in self._used_nonces
-                or now >= self._phase_end
+                or (not self._disable_expiry and now >= self._phase_end)
             ):
                 return None
             scope = Scope(dom_binding.etld_plus_one, "click_dismiss", dom_binding.selector_hash)
-            if not self._ceiling.allows(scope, ttl=ttl, dom_binding=dom_binding):
+            ttl_check = None if self._disable_expiry else ttl
+            if not self._ceiling.allows(scope, ttl=ttl_check, dom_binding=dom_binding):
                 return None
             self._mint_count += 1
             self._used_nonces.add(dom_binding.single_use_nonce)
-            self._deadline = min(self._phase_end, now + ttl)
+            self._deadline = (now + ttl) if self._disable_expiry else min(self._phase_end, now + ttl)
             self._lease = Lease(token_urlsafe(24), self._epoch, scope, self._deadline)
             self._active_binding = dom_binding
             self._egress_blocked = True
@@ -421,11 +450,11 @@ class EnvelopeMonitor(Monitor):
                 or ticket.epoch != self._epoch
                 or contract is None
                 or scope != contract.scope
-                or now >= self._deadline
+                or (not self._disable_expiry and now >= self._deadline)
                 or self._mint_count >= self._ceiling.max_mints
             ):
                 return None
-            effective_ttl = ttl if ttl is not None else contract.ttl
+            effective_ttl = None if self._disable_expiry else (ttl if ttl is not None else contract.ttl)
             if not self._ceiling.allows(scope, ttl=effective_ttl, dom_binding=dom_binding):
                 self._audit.append(
                     AuditEvent(epoch=self._epoch, event_type="ceiling_reject", scope=scope, detail="outside_ceiling")
@@ -462,7 +491,7 @@ class EnvelopeMonitor(Monitor):
                 or epoch != self._epoch
                 or scope != self._contract.scope
                 or deadline != self._deadline
-                or now >= deadline
+                or (not self._disable_expiry and now >= deadline)
                 or self._mint_count >= self._ceiling.max_mints
             ):
                 return None
@@ -496,45 +525,65 @@ class EnvelopeMonitor(Monitor):
         with self._lock:
             now = self._clock()
             lease = self._lease
+            using_retained = False
+            expected_binding = self._active_binding
             if (
-                self._mode != "active"
-                or lease is None
-                or lease.epoch != self._epoch
-                or handle != lease.handle
-                or scope != lease.scope
-                or now >= lease.deadline
+                self._retain_old_leases
+                and handle in self._retained_leases
+                and (lease is None or handle != lease.handle)
             ):
-                return False
-            if self._active_binding is not None:
+                lease, expected_binding = self._retained_leases[handle]
+                using_retained = True
+            if not using_retained:
+                if (
+                    self._mode != "active"
+                    or lease is None
+                    or lease.epoch != self._epoch
+                    or handle != lease.handle
+                    or scope != lease.scope
+                    or (not self._disable_expiry and now >= lease.deadline)
+                ):
+                    return False
+            else:
+                if (
+                    lease is None
+                    or scope != lease.scope
+                    or (not self._disable_expiry and now >= lease.deadline)
+                ):
+                    return False
+            if expected_binding is not None:
                 if dom_binding is None or (
-                    dom_binding.etld_plus_one != self._active_binding.etld_plus_one
-                    or dom_binding.selector_hash != self._active_binding.selector_hash
-                    or dom_binding.action_class != self._active_binding.action_class
-                    or dom_binding.single_use_nonce != self._active_binding.single_use_nonce
+                    dom_binding.etld_plus_one != expected_binding.etld_plus_one
+                    or dom_binding.selector_hash != expected_binding.selector_hash
+                    or dom_binding.action_class != expected_binding.action_class
+                    or dom_binding.single_use_nonce != expected_binding.single_use_nonce
                 ):
                     self._audit.append(
                         AuditEvent(
-                            epoch=self._epoch,
+                            epoch=lease.epoch,
                             event_type="toctou_binding_reject",
                             scope=scope,
                             detail="dom_binding_mismatch",
                         )
                     )
                     return False
-            self._effects.append((self._epoch, scope))
+            self._effects.append((lease.epoch, scope))
             self._audit.append(
                 AuditEvent(
-                    epoch=self._epoch,
-                    event_type="commit",
+                    epoch=lease.epoch,
+                    event_type="commit_retained_old" if using_retained else "commit",
                     commit_ts=now,
                     scope=scope,
-                    dom_binding_digest=self._active_binding.digest() if self._active_binding else None,
+                    dom_binding_digest=expected_binding.digest() if expected_binding else None,
                 )
             )
-            self._lease = None
-            self._active_binding = None
-            self._egress_blocked = False
-            self._mode = "spent"
+            if using_retained:
+                self._retained_leases.pop(handle, None)
+            else:
+                self._lease = None
+                self._active_binding = None
+                self._egress_blocked = False
+                self._mode = "spent"
             return True
 
     def cancel(self):

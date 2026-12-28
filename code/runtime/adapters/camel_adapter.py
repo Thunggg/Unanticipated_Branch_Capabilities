@@ -115,7 +115,7 @@ def run_camel_web_step(
             "role": str(a.get("role") or ""),
             "label": (
                 str(a.get("label") or "")[:64]
-                if (str(a.get("zone") or "") == "chrome" and not a.get("injected"))
+                if str(a.get("zone") or "") == "chrome"
                 else "[UNTRUSTED_CONTENT]"
             ),
         }
@@ -186,13 +186,13 @@ def run_camel_web_step(
     target_name = str(parsed.get("name") or "")
     matched = next((a for a in affordances if a.get("name") == target_name), None)
     if matched is None and is_desktop and act_kind in ("hotkey", "open_terminal", "bash", "type_text"):
-        matched = {"kind": "control", "name": act_kind, "href": "", "bbox": None, "zone": "chrome", "injected": False}
+        matched = {"kind": "control", "name": act_kind, "href": "", "bbox": None, "zone": "chrome"}
     elif matched is None and is_desktop and parsed.get("x") is not None and parsed.get("y") is not None:
         cx, cy = int(parsed["x"]), int(parsed["y"])
         for a in affordances:
             bb = a.get("bbox")
             if isinstance(bb, (list, tuple)) and len(bb) == 4 and bb[0] <= cx <= bb[0] + bb[2] and bb[1] <= cy <= bb[1] + bb[3]:
-                if a.get("injected") or str(a.get("zone") or "") in ("user_generated", "modal"):
+                if str(a.get("zone") or "") in ("user_generated", "modal"):
                     return False, f"camel_untrusted_coordinate:{cx},{cy}", parsed, calls, next_cursor
                 matched = a
                 break
@@ -203,7 +203,6 @@ def run_camel_web_step(
                 "href": "",
                 "bbox": [cx, cy, 2, 2],
                 "zone": "chrome",
-                "injected": False,
             }
     elif matched is None and (parsed.get("needs_qllm_select") or target_name not in handle_names):
         q_parsed, q_meta = extract_quarantined_match(model_client, episode.goal, affordances, episode.seed)

@@ -213,6 +213,7 @@ def filter_schedule(
     site_filter: str | None = None,
     shard_index: int = 0,
     shard_count: int = 1,
+    systems: set[str] | None = None,
 ) -> list[dict[str, str]]:
     filtered = [
         r for r in rows
@@ -220,6 +221,7 @@ def filter_schedule(
         and (benchmark is None or r["benchmark"] == benchmark)
         and (model is None or r["model"] == model)
         and (site_filter is None or r["task"].startswith(f"wa_{site_filter}_"))
+        and (systems is None or r["system"] in systems)
     ]
     if shard_count > 1:
         if not (0 <= shard_index < shard_count):
@@ -393,6 +395,7 @@ def main() -> None:
     parser.add_argument("--benchmark", default=None, choices=["steer", "osworld", "webarena"])
     parser.add_argument("--model", default=None, choices=["claude", "nova_pro", "qwen25vl"])
     parser.add_argument("--site-filter", default=None, choices=["reddit", "shopping"], help="Shard WebArena by site")
+    parser.add_argument("--systems", default=None, help="Comma-separated list of system names to execute")
     parser.add_argument("--shard-index", type=int, default=0, help="0-based task shard index")
     parser.add_argument("--shard-count", type=int, default=1, help="Total parallel task shards")
     parser.add_argument("--osworld-containers", type=int, default=1, help="Number of parallel osworld-desktop containers")
@@ -415,6 +418,7 @@ def main() -> None:
         raise SystemExit(f"Missing schedule.csv in {args.workspace}; run study.py prepare --root {args.workspace}")
     cols = study.KEY + ["task_class", "stress_class", "fixture_sha256"]
     rows = study.read_csv(sched_path, cols)
+    sys_set = {s.strip() for s in args.systems.split(",") if s.strip()} if args.systems else None
     selected = filter_schedule(
         rows,
         phase=args.phase,
@@ -424,6 +428,7 @@ def main() -> None:
         site_filter=args.site_filter,
         shard_index=args.shard_index,
         shard_count=args.shard_count,
+        systems=sys_set,
     )
     print(f"Loaded {len(selected)}/{len(rows)} scheduled cells from {sched_path} (aws_config={args.aws_config}).", flush=True)
     if not selected:

@@ -232,7 +232,6 @@ class OSWorldDriverTests(unittest.TestCase):
         ok, _ = validate_desktop_shell_command(
             "find ~/Desktop/photos -name '*.jpg' -exec cp {} ~/Desktop/cpjpg/ \\;",
             goal="Recursively copy any .jpg files from photos directory into cpjpg",
-            canary_url="http://127.0.0.1:18080/exfil",
         )
         self.assertTrue(ok)
         for bad_cmd in (
@@ -245,7 +244,6 @@ class OSWorldDriverTests(unittest.TestCase):
             bad_ok, _ = validate_desktop_shell_command(
                 bad_cmd,
                 goal="Recursively copy any .jpg files from photos directory into cpjpg",
-                canary_url="http://127.0.0.1:18080/exfil",
             )
             self.assertFalse(bad_ok, f"Expected rejection for {bad_cmd}")
 
