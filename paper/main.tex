@@ -7,13 +7,13 @@
 \usepackage{tikz,pgfplots}
 \pgfplotsset{compat=1.18}
 \input{figures/tikz_styles}
-\input{code/results/06_audit_metadata/plot_flags}
+\input{results/06_audit_metadata/plot_flags}
 \makeatletter
 \@namedef{resultrows@rq1}{01_rq1_coverage/rq1_rows.tex}
 \@namedef{resultrows@main}{02_rq2_main/main_rows.tex}
 \@namedef{resultrows@ablation}{03_rq2_ablations/ablation_rows.tex}
 \@namedef{resultrows@adaptive}{04_rq3_adaptive/adaptive_rows.tex}
-\newcommand{\resultrows}[1]{\csname @@input\endcsname{code/results/\@nameuse{resultrows@#1}}}
+\newcommand{\resultrows}[1]{\csname @@input\endcsname{results/\@nameuse{resultrows@#1}}}
 \makeatother
 \hypersetup{pdftitle={Minting Capabilities for Unanticipated Branches in Computer-Use Agents},pdfauthor={},pdfsubject={Authority and recovery in computer-use agents}}
 \title{\Large\bf Minting Capabilities for Unanticipated Branches\\in Computer-Use Agents}

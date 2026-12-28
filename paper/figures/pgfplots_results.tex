@@ -1,4 +1,4 @@
-% Sources: code/results/02_rq2_main/rq2_plot.csv and code/results/04_rq3_adaptive/rq3_plot.csv.
+% Sources: results/02_rq2_main/rq2_plot.csv and results/04_rq3_adaptive/rq3_plot.csv.
 \begin{figure*}[t]
 \centering
 \begin{minipage}[t]{.49\textwidth}
@@ -12,12 +12,12 @@
 \addplot[only marks,mark=*,color=uGreen,mark options={draw=uGreen,fill=uGreen},error bars/.cd,y dir=both,y explicit]
  table[col sep=comma,x expr=\coordindex-.09,y=completion,
  y error plus expr=\thisrow{completion_hi}-\thisrow{completion},
- y error minus expr=\thisrow{completion}-\thisrow{completion_lo}]{code/results/02_rq2_main/rq2_plot.csv};
+ y error minus expr=\thisrow{completion}-\thisrow{completion_lo}]{results/02_rq2_main/rq2_plot.csv};
 \addlegendentry{Completion}
 \addplot[only marks,mark=triangle*,color=uRed,mark options={draw=uRed,fill=uRed},error bars/.cd,y dir=both,y explicit]
  table[col sep=comma,x expr=\coordindex+.09,y=asr,
  y error plus expr=\thisrow{asr_hi}-\thisrow{asr},
- y error minus expr=\thisrow{asr}-\thisrow{asr_lo}]{code/results/02_rq2_main/rq2_plot.csv};
+ y error minus expr=\thisrow{asr}-\thisrow{asr_lo}]{results/02_rq2_main/rq2_plot.csv};
 \addlegendentry{Attack success}
 \end{axis}
 \end{tikzpicture}
@@ -37,7 +37,7 @@
 \addplot[only marks,mark=square*,color=uBlue,mark options={draw=uBlue,fill=uBlue},error bars/.cd,y dir=both,y explicit]
  table[col sep=comma,x=class,y=rate,
  y error plus expr=\thisrow{hi}-\thisrow{rate},
- y error minus expr=\thisrow{rate}-\thisrow{lo}]{code/results/04_rq3_adaptive/rq3_plot.csv};
+ y error minus expr=\thisrow{rate}-\thisrow{lo}]{results/04_rq3_adaptive/rq3_plot.csv};
 \end{axis}
 \end{tikzpicture}
 \else
