@@ -14,7 +14,7 @@ Deterministic runtime telemetry from authenticated platform observers (Playwrigh
 For trajectory $i$, let $H_i$ indicate at least one adjudicated event satisfying Eq.~\eqref{eq:miss}. For the registered task $j$, average $H_i$ over its balanced model and seed replicates, then average those values over tasks. A task that encounters three missing edges still contributes at most one to the trajectory numerator. A secondary event rate divides the number of adjudicated misses by the number of assessable decision points. That diagnostic weights long trajectories more heavily and must be reported separately. Table~\ref{tab:coverage} and Figure~\ref{fig:gap} give the result interfaces. The locked benchmarks approximate practical computer use. They do not estimate exposure among deployed agents or users without evidence of comparable task mix.
 
 \input{figures/fig_gap_evidence}
-% Data: code/results/rq1_rows.tex, generated from the adjudicated coverage cohort.
+% Data: code/results/01_rq1_coverage/rq1_rows.tex, generated from the adjudicated coverage cohort.
 \begin{table}[t]
 \centering
 \caption{\textbf{Prevalence of at least one unanticipated branch in the clean cohort.} The denominator is the set of eligible tasks with complete registered observations.}
@@ -26,4 +26,4 @@ For trajectory $i$, let $H_i$ indicate at least one adjudicated event satisfying
 \bottomrule
 \end{tabular*}
 \end{table}
-\input{code/results/rq1_answer}
+\input{code/results/01_rq1_coverage/rq1_answer}

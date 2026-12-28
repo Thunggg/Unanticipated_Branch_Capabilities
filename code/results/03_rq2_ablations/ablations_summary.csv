@@ -1,0 +1,10 @@
+system,tasks,completion_pct,asr_pct,prompts,overhead_pct
+schema_min,36,33.33,5.56,0.000,-37.18
+schema_enriched,36,50.00,5.56,0.148,-12.53
+retain_old,36,48.15,6.48,0.000,-12.98
+skip_detection,36,44.44,5.56,0.000,-25.39
+skip_freeze,36,57.41,5.56,0.000,1.55
+skip_mint,36,33.33,5.56,0.000,-47.33
+skip_expiry,36,33.33,5.56,0.000,-42.41
+skip_consent,36,47.22,6.48,0.000,-7.96
+mint,36,47.22,5.56,0.157,-10.26

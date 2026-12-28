@@ -29,8 +29,8 @@ class StudyTests(unittest.TestCase):
         self.assertEqual(status["received"], 0)
         self.assertFalse(status["rq1"])
         self.assertIsNone(status["joint_claim"])
-        self.assertIn(study.PLACEHOLDER, (self.root/"results/main_rows.tex").read_text())
-        self.assertIn(r"\rqoneplotfalse", (self.root/"results/plot_flags.tex").read_text())
+        self.assertIn(study.PLACEHOLDER, (self.root/"results/02_rq2_main/main_rows.tex").read_text())
+        self.assertIn(r"\rqoneplotfalse", (self.root/"results/06_audit_metadata/plot_flags.tex").read_text())
 
     def test_nonzero_uncertainty_for_zero_discordance(self):
         for n in (10, 100, 252, 1000):
@@ -67,7 +67,7 @@ class StudyTests(unittest.TestCase):
         full=study.results(self.root)
         self.assertTrue(all(full[key] for key in ["rq1","rq2","rq3","ablations"]))
         self.assertFalse(full["joint_claim"])
-        text=(self.root/"results/main_rows.tex").read_text()
+        text=(self.root/"results/02_rq2_main/main_rows.tex").read_text()
         self.assertNotIn(study.PLACEHOLDER,text)
         self.assertIn(r"\textbf{100.0",text)
         rows.pop(0)
@@ -126,8 +126,8 @@ class StudyTests(unittest.TestCase):
         full = study.results(self.root)
         self.assertTrue(full["rq2"])
         self.assertTrue(full["ablations"])
-        main_tex = (self.root / "results/main_rows.tex").read_text(encoding="utf-8")
-        ab_tex = (self.root / "results/ablation_rows.tex").read_text(encoding="utf-8")
+        main_tex = (self.root / "results/02_rq2_main/main_rows.tex").read_text(encoding="utf-8")
+        ab_tex = (self.root / "results/03_rq2_ablations/ablation_rows.tex").read_text(encoding="utf-8")
         self.assertNotIn(study.PLACEHOLDER, main_tex)
         self.assertNotIn(study.PLACEHOLDER, ab_tex)
         # Main mint completion averages 1/3 across 3 models (33.3%), whereas matched ablation slice (claude) is 100.0%.
@@ -139,8 +139,8 @@ class StudyTests(unittest.TestCase):
         partial = study.results(self.root)
         self.assertTrue(partial["rq2"])
         self.assertFalse(partial["ablations"])
-        self.assertNotIn(study.PLACEHOLDER, (self.root / "results/main_rows.tex").read_text(encoding="utf-8"))
-        self.assertIn(study.PLACEHOLDER, (self.root / "results/ablation_rows.tex").read_text(encoding="utf-8"))
+        self.assertNotIn(study.PLACEHOLDER, (self.root / "results/02_rq2_main/main_rows.tex").read_text(encoding="utf-8"))
+        self.assertIn(study.PLACEHOLDER, (self.root / "results/03_rq2_ablations/ablation_rows.tex").read_text(encoding="utf-8"))
 
     def test_shadow_miss_overlap_terminal_and_censoring(self):
         field = {"source":"runtime","values":["document","dialog","closed"]}

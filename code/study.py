@@ -48,6 +48,7 @@ def read_csv(path, columns):
 
 
 def write_csv(path, columns, rows):
+    path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=columns, extrasaction="ignore")
         writer.writeheader()
@@ -55,6 +56,7 @@ def write_csv(path, columns, rows):
 
 
 def write_text(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text.rstrip() + "\n", encoding="utf-8")
 
 
@@ -450,14 +452,40 @@ def results(root):
         ("The largest task-weighted unauthorized-effect rate across the registered stress classes is "
          + f'{100*max(r["rate"] for r in rq3):.1f}\\%.') if len(rq3) == len(three["classes"])
          else "The prespecified adaptive evaluation is incomplete."]
+    rq_subdirs = {
+        1: "01_rq1_coverage",
+        2: "02_rq2_main",
+        3: "04_rq3_adaptive",
+    }
+    file_subdirs = {
+        "rq1_rows.tex": "01_rq1_coverage",
+        "rq1_answer.tex": "01_rq1_coverage",
+        "rq1_plot.csv": "01_rq1_coverage",
+        "main_rows.tex": "02_rq2_main",
+        "rq2_answer.tex": "02_rq2_main",
+        "rq2_plot.csv": "02_rq2_main",
+        "paired.csv": "02_rq2_main",
+        "ablation_rows.tex": "03_rq2_ablations",
+        "adaptive_rows.tex": "04_rq3_adaptive",
+        "rq3_answer.tex": "04_rq3_adaptive",
+        "rq3_plot.csv": "04_rq3_adaptive",
+        "status.json": "06_audit_metadata",
+        "table_metrics.csv": "06_audit_metadata",
+        "cohort_status.csv": "06_audit_metadata",
+        "strata.csv": "06_audit_metadata",
+        "plot_flags.tex": "06_audit_metadata",
+        "rq_answers.tex": "06_audit_metadata",
+    }
     for i, answer in enumerate(answers, 1):
         tex[f"rq{i}_answer"] = [r"\textbf{RQ"+str(i)+" outcome.} "+answer]
-    tex["rq_answers"] = [r"\input{code/results/rq"+str(i)+r"_answer}\par" for i in (1,2,3)]
+    tex["rq_answers"] = [r"\input{code/results/"+rq_subdirs[i]+r"/rq"+str(i)+r"_answer}\par" for i in (1,2,3)]
     flags = [len(rq1) == len(one["benchmarks"]),main,len(rq3) == len(three["classes"])]
     tex["plot_flags"] = [r"\newif\ifrq"+s+"plot\n\\rq"+s+"plot"+str(flag).lower()
                          for s, flag in zip(("one","two","three"),flags)]
     for name, lines in tex.items():
-        write_text(dest / f"{name}.tex", "% Generated from code/inputs/{cases,adapters,trials}.csv by study.py\n"+"\n".join(lines))
+        fname = f"{name}.tex"
+        sub = file_subdirs[fname]
+        write_text(dest / sub / fname, "% Generated from code/inputs/{cases,adapters,trials}.csv by study.py\n"+"\n".join(lines))
     for name, columns, rows in [
         ("rq1_plot","benchmark rate lo hi sd tasks",rq1),
         ("rq2_plot","system completion asr completion_lo completion_hi asr_lo asr_hi",rq2),
@@ -466,13 +494,15 @@ def results(root):
         ("strata","system group value phase metric rate lo hi sd tasks",groups),
         ("table_metrics","family system metric mean seed_sd tasks",tabular),
         ("paired","metric rate lo hi sd tasks",comparison)]:
-        write_csv(dest / f"{name}.csv", columns.split(), rows)
+        fname = f"{name}.csv"
+        sub = file_subdirs[fname]
+        write_csv(dest / sub / fname, columns.split(), rows)
     manifest = [*sorted((ROOT/"configs").glob("rq*.json")), *(root/"inputs"/n for n in
                 ("cases.csv","adapters.csv","trials.csv"))]
     status = dict(expected=len(assignments), received=len(observed), rq1=flags[0], rq2=flags[1],
                   rq3=flags[2], ablations=ab_ready,
                   joint_claim=joint, sha256={p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in manifest})
-    write_text(dest / "status.json", json.dumps(status, indent=2))
+    write_text(dest / file_subdirs["status.json"] / "status.json", json.dumps(status, indent=2))
     return status
 
 
