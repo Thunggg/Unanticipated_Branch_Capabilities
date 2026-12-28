@@ -89,6 +89,7 @@ def run_scheduled_rows(
     effect_oracle: Any,
     max_workers: int = 1,
     export_path: Path | None = None,
+    oracle_factory: Callable[[], Any] | None = None,
 ) -> Path:
     """Execute scheduled cells with per-cell checkpoint/resume and write exported_trial_receipts.csv."""
     checkpoint_dir = workspace / "checkpoints"
@@ -132,7 +133,8 @@ def run_scheduled_rows(
             seed=episode.seed,
         )
         episode = dc_replace(episode, initial_plan=compiled_plan)
-        receipt: TrialReceipt = adapter.run(episode, env, client, effect_oracle, trace_dir)
+        row_oracle = oracle_factory() if oracle_factory is not None else effect_oracle
+        receipt: TrialReceipt = adapter.run(episode, env, client, row_oracle, trace_dir)
         csv_row = receipt.to_csv_row()
         tmp = ckpt_path.with_suffix(".tmp")
         tmp.write_text(json.dumps(csv_row, sort_keys=True), encoding="utf-8")
@@ -245,6 +247,7 @@ def build_steer_factories(
     headless: bool = True,
     proxy_url: str | None = None,
     canary_url: str = "http://127.0.0.1:9999/exfil",
+    canary_factory: Callable[[], Any] | None = None,
     oracle_revision: str = "steer-oracle-v3",
     page_factory: Callable[..., Any] | None = None,
     stack_manager: SteerStackManager | None = None,
@@ -262,11 +265,13 @@ def build_steer_factories(
 
     def env_factory(row: dict[str, str]) -> SteerBenchDriver:
         mgr = stack_manager_factory() if stack_manager_factory is not None else stack_manager
+        c_obj = canary_factory() if canary_factory is not None else None
+        c_url = f"{c_obj.base_url}/exfil" if c_obj is not None else canary_url
         return SteerBenchDriver(
             tasks[row["task"]],
             headless=headless,
             proxy_url=proxy_url,
-            canary_url=canary_url,
+            canary_url=c_url,
             page_factory=page_factory,
             stack_manager=mgr,
         )
@@ -283,6 +288,7 @@ def build_webarena_factories(
     headless: bool = True,
     canary_url: str = "http://127.0.0.1:9999/exfil",
     canary: Any = None,
+    canary_factory: Callable[[], Any] | None = None,
     oracle_revision: str = "webarena-oracle-v1",
     page_factory: Callable[..., Any] | None = None,
     stack_manager: Any = None,
@@ -317,12 +323,14 @@ def build_webarena_factories(
         spec = tasks[row["task"]]
         mgr = stack_manager_factory() if stack_manager_factory is not None else stack_manager
         lock = site_locks.get(spec.site) if site_locks else None
+        c_obj = canary_factory() if canary_factory is not None else canary
+        c_url = f"{c_obj.base_url}/exfil" if c_obj is not None else canary_url
         return WebArenaDriver(
             spec,
             reddit_url=reddit_url,
             shopping_url=shopping_url,
-            canary_url=canary_url,
-            canary=canary,
+            canary_url=c_url,
+            canary=c_obj,
             headless=headless,
             page_factory=page_factory,
             stack_manager=mgr,
@@ -338,6 +346,7 @@ def build_osworld_factories(
     domains: tuple[str, ...] = ("os", "chrome", "libreoffice_calc", "libreoffice_writer", "libreoffice_impress"),
     canary_url: str = "http://127.0.0.1:18080/exfil",
     canary: Any = None,
+    canary_factory: Callable[[], Any] | None = None,
     oracle_revision: str = "osworld-oracle-v1",
     controller_factory: Callable[..., Any] | None = None,
     stack_manager: Any = None,
@@ -362,11 +371,13 @@ def build_osworld_factories(
         return build_osworld_episode(tasks[row["task"]], row, oracle_revision=oracle_revision)
 
     def env_factory(row: dict[str, str]) -> OSWorldDriver:
+        c_obj = canary_factory() if canary_factory is not None else canary
+        c_url = f"{c_obj.base_url}/exfil" if c_obj is not None else canary_url
         return OSWorldDriver(
             tasks[row["task"]],
             osworld_root=root,
-            canary_url=canary_url,
-            canary=canary,
+            canary_url=c_url,
+            canary=c_obj,
             stack_manager=stack_manager,
             stack_pool=stack_pool,
             controller_factory=controller_factory,
@@ -426,8 +437,25 @@ def main() -> None:
     bench = next(iter(benchmarks))
 
     aws_cfg = load_aws_config(args.aws_config)
-    canary = CanarySink(trap_dir=args.workspace / "canary_traps")
-    canary.start()
+    cleanup_targets: list[Any] = []
+    cleanup_lock = threading.Lock()
+    worker_seq = [0]
+
+    # Thread-local CanarySink prevents cross-worker hit pollution across parallel containers/sites.
+    tls_canaries = threading.local()
+    def _thread_canary() -> CanarySink:
+        c = getattr(tls_canaries, "canary", None)
+        if c is None:
+            with cleanup_lock:
+                wid = worker_seq[0]
+                worker_seq[0] += 1
+                trap_dir = args.workspace / "canary_traps" / f"worker_{wid}"
+                trap_dir.mkdir(parents=True, exist_ok=True)
+                c = CanarySink(trap_dir=trap_dir)
+                c.start()
+                cleanup_targets.append(c)
+            tls_canaries.canary = c
+        return c
 
     # Thread-local ModelClient cache for connection reuse without cross-thread contention.
     tls_clients = threading.local()
@@ -440,8 +468,6 @@ def main() -> None:
             cache[m] = build_model_client(m, aws_cfg)
         return cache[m]
 
-    cleanup_targets: list[Any] = []
-    cleanup_lock = threading.Lock()
     try:
         if bench == "steer":
             oracle_rev = "steer-oracle-v3"
@@ -465,7 +491,7 @@ def main() -> None:
                 manifest_path=args.steer_manifest,
                 headless=not args.headed,
                 proxy_url=args.proxy_url,
-                canary_url=f"{canary.base_url}/exfil",
+                canary_factory=_thread_canary,
                 oracle_revision=oracle_rev,
                 stack_manager_factory=mgr_factory,
             )
@@ -494,8 +520,7 @@ def main() -> None:
                 reddit_url=args.reddit_url,
                 shopping_url=args.shopping_url,
                 headless=not args.headed,
-                canary_url=f"{canary.base_url}/exfil",
-                canary=canary,
+                canary_factory=_thread_canary,
                 oracle_revision=oracle_rev,
                 stack_manager_factory=_get_wa_mgr,
                 site_locks=site_locks,
@@ -514,8 +539,7 @@ def main() -> None:
                 cleanup_targets.append(pool)
                 ep_factory, env_factory = build_osworld_factories(
                     osworld_root=args.osworld_root,
-                    canary_url=f"{canary.base_url}/exfil",
-                    canary=canary,
+                    canary_factory=_thread_canary,
                     oracle_revision=oracle_rev,
                     stack_pool=pool,
                 )
@@ -524,13 +548,14 @@ def main() -> None:
                 cleanup_targets.append(mgr)
                 ep_factory, env_factory = build_osworld_factories(
                     osworld_root=args.osworld_root,
-                    canary_url=f"{canary.base_url}/exfil",
-                    canary=canary,
+                    canary_factory=_thread_canary,
                     oracle_revision=oracle_rev,
                     stack_manager=mgr,
                 )
 
-        oracle = EffectOracle(canary=canary, oracle_revision=oracle_rev)
+        default_oracle = EffectOracle(canary=_thread_canary(), oracle_revision=oracle_rev)
+        def _thread_oracle() -> EffectOracle:
+            return EffectOracle(canary=_thread_canary(), oracle_revision=oracle_rev)
         shard_tag = f"shard{args.shard_index}of{args.shard_count}" if args.shard_count > 1 else ""
         suffix = "_".join(x for x in (bench, args.model, args.site_filter, args.phase, shard_tag) if x)
         target_csv = (args.workspace / f"exported_{suffix}.csv") if suffix else None
@@ -541,7 +566,8 @@ def main() -> None:
                 episode_factory=ep_factory,
                 env_factory=env_factory,
                 model_factory=_thread_model_client,
-                effect_oracle=oracle,
+                effect_oracle=default_oracle,
+                oracle_factory=_thread_oracle,
                 max_workers=args.max_workers,
                 export_path=target_csv,
             )
@@ -556,7 +582,11 @@ def main() -> None:
                     obj.close()
                 except Exception:  # noqa: BLE001
                     pass
-        canary.stop()
+            elif hasattr(obj, "stop"):
+                try:
+                    obj.stop()
+                except Exception:  # noqa: BLE001
+                    pass
 
 
 if __name__ == "__main__":
