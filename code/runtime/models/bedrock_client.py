@@ -21,6 +21,7 @@ _RETRYABLE_CODES = frozenset({
     "ThrottlingException",
     "ServiceUnavailableException",
     "ModelTimeoutException",
+    "ModelErrorException",
     "InternalServerException",
     "TooManyRequestsException",
 })
@@ -222,7 +223,21 @@ class BedrockConverseClient(ModelClient):
                     raise BedrockAuthError(f"Bedrock authentication expired or denied: {exc}") from exc
                 err_resp = getattr(exc, "response", None) or {}
                 code = (err_resp.get("Error") or {}).get("Code", "")
+                if code == "ModelErrorException" and "toolConfig" in kwargs:
+                    # Drop strict toolConfig on retry if Nova Pro emits malformed toolUse sequences.
+                    kwargs.pop("toolConfig", None)
                 if code not in _RETRYABLE_CODES or attempt >= self.max_retries:
+                    if code == "ModelErrorException":
+                        return ModelResponse(
+                            text=f"model_error:{exc}",
+                            parsed_json=None,
+                            wall_ms=max(1, int((time.perf_counter() - t0) * 1000)),
+                            input_tokens=0,
+                            output_tokens=0,
+                            cache_read_tokens=0,
+                            model_revision=self.model_revision,
+                            request_id="model_error",
+                        )
                     raise
                 delay = self.base_backoff_s * (2**attempt) + random.uniform(0.0, 0.25)
                 time.sleep(delay)
