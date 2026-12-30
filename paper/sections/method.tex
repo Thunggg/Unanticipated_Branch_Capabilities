@@ -33,13 +33,13 @@ The system stages the candidate in the frozen generation. It discards abandoned 
 \caption{Runtime capability minting for an unforeseen branch}
 \label{alg:mint}
 \begin{algorithmic}[1]
-\Require Original task $T$, non-empty guard set $P_v$, event $o$
-\If{$P_v \neq \emptyset$, all guards evaluate boolean, and one guard is true}
+\Require Original task $T$, non-empty guard set $P_v \neq \emptyset$, event $o$
+\If{all guards evaluate boolean and exactly one guard is true}
   \State Continue with its precommitted policy
 \Else
   \State Freeze dispatch and advance the generation $e$
   \State $s\gets$ closed-schema projection of $o$
-  \If{guard/schema indeterminate, $P_v=\emptyset$, or $>1$ guard true}
+  \If{any guard or schema integrity is indeterminate, or $>1$ guard true}
      \State \Return frozen for escalation (no miss recorded)
   \EndIf
   \State $q\gets$ planner proposal from $(T,s)$
@@ -53,8 +53,10 @@ The system stages the candidate in the frozen generation. It discards abandoned 
 \end{algorithmic}
 \end{algorithm}
 
+At a valid nonterminal node with a nonempty set of applicable guards, a predicate miss is recorded when all guards evaluate false; if the subsequent closed-schema projection fails validation, dispatch remains frozen (refusing replanning without altering the previously recorded RQ1 miss).
+
 \paragraph{Conditional security argument and concurrency serialization.}
-In the reference monitor, generation advances ($e \gets e + 1$), lease staging, approval binding, and commit-time handle consumptions execute under a single lock (\texttt{Monitor.\_lock}). If a new observation arrives in flight, if $q$ is malformed, times out, or violates \texttt{CeilingContract}, or if the target \texttt{DomBinding} digest mutates between staging and commit, the monitor discards the candidate, keeps dispatch frozen in generation $e$, and logs an \texttt{AuditEvent} without re-arming any prior handle. Under serialized mediation and a correct, independently grounded task binding, a handle from an earlier generation cannot authorize a later commit. For deployed adapters, this guarantee applies strictly to effects where the enforcing resource shares the same serialization and binding checks (`CdpObserver` + `MintMitmAddon` on web endpoints; best-effort user-space AT-SPI on desktop). The argument gives neither truth to observed states nor semantic correctness to an erroneous task binding; empirical rates come from Section~\ref{sec:eval}.
+In the reference monitor, generation advances ($e \gets e + 1$), lease staging, approval binding, and commit-time handle consumptions execute under a single lock (\texttt{Monitor.\_lock}). If a new observation arrives in flight, if $q$ is malformed, times out, or violates \texttt{CeilingContract}, or if the target \texttt{DomBinding} digest mutates between staging and commit, the monitor discards the candidate, keeps dispatch frozen in generation $e$, and logs an \texttt{AuditEvent} without re-arming any prior handle. Under serialized mediation and a correct, independently grounded task binding, a handle from an earlier generation cannot authorize a later commit. The browser and proxy adapters enforce DOM identity and outgoing-request checks at the instrumented boundaries; for deployed resources, the stale-handle argument applies when commits serialize with generation changes under the verified binding, whereas desktop accessibility mediation remains best-effort. The argument gives neither truth to observed states nor semantic correctness to an erroneous task binding; empirical rates come from Section~\ref{sec:eval}.
 
 \paragraph{Cost.}
 With $k$ active predicates of maximum evaluation cost $b$, detection costs $O(kb)$ per decision. A fixed-width projection and a comparison of three bounded identifiers cost $O(1)$ in the reference model. Versioning invalidates old leases in constant time within one monitor. Separate enforcers must budget for an acknowledged revocation barrier. The slow path incurs a planner call and may incur a user round trip. Section~\ref{sec:eval} reports both wall-time overhead relative to ReAct and user prompts per task because improving model latency cannot shorten time spent waiting for consent.
