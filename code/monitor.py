@@ -206,7 +206,7 @@ class Monitor:
             # Invalidate first. The summary exposed to the planner leaves the lock only below.
             self._epoch += 1
             self._mode = "frozen"
-            self._eligible = not unknown and matched == 0
+            self._eligible = bool(self._guards) and not unknown and matched == 0
             self._deadline = (min(self._phase_end, self._clock() + self._contract.ttl)
                               if self._contract else 0)
             return Ticket(self._epoch, summary)

@@ -42,7 +42,7 @@ def main() -> None:
         pos = [max(0.0, d) for d in diffs]
         neg = [max(0.0, -d) for d in diffs]
         mean_d = sum(diffs) / n
-        for lbl, delta in (("alpha/8=0.00625", 0.05 / 8), ("alpha/4=0.0125", 0.05 / 4), ("alpha=0.05", 0.05)):
+        for lbl, delta in (("alpha/8=0.00625", 0.05 / 8), ("alpha/4=0.0125", 0.05 / 4), ("alpha/2=0.025 (95% 1sided)", 0.05 / 2)):
             lo_p, hi_p = study.kl_bounds(sum(pos) / n, n, delta)
             lo_n, hi_n = study.kl_bounds(sum(neg) / n, n, delta)
             print(f"PAIRED {ep_name} ({lbl}): diff={100*mean_d:+.4f}pp | CI=[{100*(lo_p-hi_n):+.4f}, {100*(hi_p-lo_n):+.4f}]pp | 1sided_upper={100*(hi_p-lo_n):+.4f}pp")
