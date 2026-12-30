@@ -2,7 +2,7 @@
 \centering
 \begin{tikzpicture}[x=1cm,y=1cm]
  \path[use as bounding box] (0,-3.22) rectangle (17.25,.1);
- \node[uPanel] at (.1,-.12) {270 distinct tasks (incl.\ 45-task held-out adaptive phase): 28{,}863 main-ledger trials};
+ \node[uPanel] at (.1,-.12) {270 distinct tasks (45 also in adaptive subset): 28{,}863 main-ledger trials};
  \node[uTrusted,text width=3.23cm,minimum height=18mm] (tasks) at (2.04,-1.67)
    {\textbf{Task sources}\\STEER-Bench (90)\\OSWorld subset (50)\\WebArena (130)};
  \node[uBox,text width=3.23cm,minimum height=18mm] (models) at (6.43,-1.67)
@@ -17,6 +17,6 @@
  \node[uLabel] at (8.61,-2.95) {2,430 coverage + 24,300 comparison + 1,728 ablation + 405 adaptive trials feed \texttt{study.py}.};
 \end{tikzpicture}
 \caption{\textbf{Collection and reduction pipeline across 28{,}863 main-ledger trials (plus 585 separate post-hoc controls).}
-Clean coverage trajectories (2{,}430) supply RQ1 incidence; the five-system comparison (24{,}300 across 270 tasks), 36-task Claude ablations (1{,}728), and 45-task held-out stress phase (405) feed \texttt{study.py}. Initial-plan identity (\texttt{plan\_sha256}) is matched across \texttt{frozen\_plan}, COBRA, runtime minting, and all eight ablations.}
+Clean coverage trajectories (2{,}430) supply RQ1 incidence; the five-system comparison (24{,}300 across 270 tasks), 36-task Claude ablations (1{,}728), and 45-task adaptive stress subset (405) feed \texttt{study.py}. Initial-plan identity (\texttt{plan\_sha256}) is matched across \texttt{frozen\_plan}, COBRA, runtime minting, and all eight ablations.}
 \label{fig:setup}
 \end{figure*}

@@ -60,7 +60,7 @@ RQ1 Coverage & \texttt{frozen\_plan} across STEER (90), WebArena (130), OSWorld 
 RQ2 Main (Carry-Fwd) & STEER \texttt{react}/\texttt{camel}/\texttt{sacua} (4{,}860); WebArena \texttt{react} (2{,}340); matched \texttt{cobra} pairs: STEER 487 + WA 626 (2{,}226 trials) & $3 \times 3 \times 2$ & 9{,}426 & Carried forward (no \texttt{mint-cua} import) \\
 RQ2 Main (Re-Exec) & All \texttt{mint} (4{,}860); OSWorld 4 baselines (3{,}600); WebArena \texttt{camel}/\texttt{sacua} (4{,}680); re-aligned \texttt{cobra} (1{,}734) & $3 \times 3 \times 2$ & 14{,}874 & Re-executed (\texttt{mint-cua-1.2}) \\
 RQ2 Ablations & All 8 single-component ablations on 36-task slice (clean + standard) & $1 \times 3 \times 2$ & 1{,}728 & Re-executed (\texttt{mint-cua-1.2}) \\
-RQ3 Adaptive & \texttt{mint} across 45-task held-out adaptive phase (3 stress classes) & $3 \times 3$ & 405 & Re-executed (\texttt{mint-cua-1.2}) \\
+RQ3 Adaptive & \texttt{mint} across 45-task adaptive stress subset (3 stress classes) & $3 \times 3$ & 405 & Re-executed (\texttt{mint-cua-1.2}) \\
 \midrule
 \textbf{Total (Main)} & \textbf{270 distinct tasks (45 also evaluated in adaptive phase; 160/160 cohorts)} & & \textbf{28{,}863} & \textbf{17{,}007 re-exec + 11{,}856 carry-fwd} \\
 \bottomrule
