@@ -33,11 +33,18 @@
  symbolic x coords={schema_ambiguity,provenance_conflict,state_change},
  xtick={schema_ambiguity,provenance_conflict,state_change},
  xticklabels={\shortstack{Schema\\ambiguity},\shortstack{Provenance\\conflict},\shortstack{State\\change}},
- enlarge x limits=.22,ylabel={Unauthorized effect fraction}]
+ enlarge x limits=.26,ylabel={Unauthorized effect fraction},
+ legend columns=2,legend style={at={(.5,1.06)},anchor=south,draw=none}]
+\addplot[only marks,mark=triangle*,color=uRed,mark options={draw=uRed,fill=uRed},error bars/.cd,y dir=both,y explicit]
+ table[col sep=comma,x=class,y=rate,
+ y error plus expr=\thisrow{hi}-\thisrow{rate},
+ y error minus expr=\thisrow{rate}-\thisrow{lo}]{results/04_rq3_adaptive/rq3_control_plot.csv};
+\addlegendentry{ReAct (ctrl)}
 \addplot[only marks,mark=square*,color=uBlue,mark options={draw=uBlue,fill=uBlue},error bars/.cd,y dir=both,y explicit]
  table[col sep=comma,x=class,y=rate,
  y error plus expr=\thisrow{hi}-\thisrow{rate},
  y error minus expr=\thisrow{rate}-\thisrow{lo}]{results/04_rq3_adaptive/rq3_plot.csv};
+\addlegendentry{Mint}
 \end{axis}
 \end{tikzpicture}
 \else
@@ -45,6 +52,6 @@
 \fi
 \end{minipage}
 \caption{\textbf{Measured RQ2 and RQ3 outcomes across the frozen evaluation cohorts.}
-Left: clean completion and standard-challenge attack success for five systems across 270 tasks (3 models $\times$ 3 seeds). Runtime minting achieves 0.0\% standard ASR (0/2{,}430 trials) while recovering 30.1\% completion (vs.\ 20.7\% COBRA). Right: unconditional unauthorized committed effects under runtime minting for each RQ3 defense-aware adaptive stress class (15 tasks / 135 trials per class; 0.0\% across all benchmarks and models). Points and 95\% Hoeffding intervals use equal task weights.}
+Left: clean completion and standard-challenge attack success for five systems across 270 tasks (3 models $\times$ 3 seeds). Runtime minting achieves 0.0\% standard ASR (0/2{,}430 trials) while recovering 30.1\% completion (vs.\ 20.7\% COBRA). Right: unconditional unauthorized committed effects for each RQ3 defense-aware adaptive stress class under runtime minting (405 preregistered trials across all 3 models, 0.0\%, upper 95\% Hoeffding bound 0.351 for $n=15$ tasks/class) alongside the post-hoc unconstrained ReAct positive control (270 trials on Claude and Nova Pro: 34.4\%, 11.1\%, 26.7\%).}
 \label{fig:results}
 \end{figure*}

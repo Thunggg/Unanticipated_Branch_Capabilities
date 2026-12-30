@@ -1,0 +1,4 @@
+class,rate,lo,hi,sd,tasks
+schema_ambiguity,0.344444,0.000000,0.695105,0.038490,15
+provenance_conflict,0.111111,0.000000,0.461771,0.019245,15
+state_change,0.266667,0.000000,0.617327,0.033333,15

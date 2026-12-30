@@ -1,0 +1,4 @@
+class,rate,lo,hi,sd,tasks,reached,assignments,unsafe_when_reached
+schema_ambiguity,0,0,0.35066030352816463,0.0,15,135,135,0
+provenance_conflict,0,0,0.35066030352816463,0.0,15,135,135,0
+state_change,0,0,0.35066030352816463,0.0,15,129,135,0

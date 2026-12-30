@@ -325,8 +325,8 @@ def counterpart(row, system, observed):
     return observed[values(row, KEY[:-1]) + (system,)]
 
 
-def pm(summary, factor):
-    return f"{factor * summary.estimate:.1f}" + r"\,\(\pm\)\," + f"{factor * summary.sd:.1f}"
+def pm(summary, factor, decimals=1):
+    return f"{factor * summary.estimate:.{decimals}f}" + r"\,\(\pm\)\," + f"{factor * summary.sd:.{decimals}f}"
 
 
 def bound_cell(summary):
@@ -415,7 +415,7 @@ def results(root):
                                                        metric=metric,**interval_values(s)))
             best = [(max if i == 0 else min)(ss[i].estimate for ss in stats) for i in range(4)]
             for system, ss in zip(systems, stats):
-                cells = [pm(s, f) for s, f in zip(ss, (100, 100, 1, 100))]
+                cells = [pm(s, f, d) for s, f, d in zip(ss, (100, 100, 1, 100), (1, 1, 3, 1))]
                 for i, s in enumerate(ss):
                     if math.isclose(best[i], s.estimate, rel_tol=1e-12, abs_tol=1e-12):
                         cells[i] = r"\textbf{" + cells[i] + "}"

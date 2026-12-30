@@ -1,0 +1,17 @@
+{
+  "expected": 28863,
+  "received": 28863,
+  "rq1": true,
+  "rq2": true,
+  "rq3": true,
+  "ablations": true,
+  "joint_claim": false,
+  "sha256": {
+    "rq1.json": "c2b7a2f6f181a6cb1a060e9a2f599ceb4c7a3ebc066e8ab8b526d2ec48b51cc1",
+    "rq2.json": "c4b7c3b11542b5060d8bd326e32c3c65b810e2fcdcf1be435bb7ec647e015640",
+    "rq3.json": "976501a30d342e495dc1c42eafb0b7ebbd8582e0d2f13d63dfeb312fbe1531a5",
+    "cases.csv": "cef23f279383349d9f1d88eae9976e8b6b0224fd71215770cc4d647c19cf7ae8",
+    "adapters.csv": "08774c528ff51d2a241573741ce1dcb4e098bf67e220915c950d9ff3ad23e7d0",
+    "trials.csv": "5744679a5d73a1c5d9e227d354ac2f4ce2aedab97da001ff2c4687aeb883edd8"
+  }
+}

@@ -44,5 +44,25 @@ OSWorld OS/file tasks & 10 & 18.9 & 44.4 & 0.0 & 0.0 & 0.0 & 0.0 & 0.0 & 0.0 & 0
 \end{tabular*}
 \end{table*}
 
-\paragraph{Execution environment and compute accounting.}
-All 28{,}863 trials ran on a single AWS EC2 \texttt{g5.4xlarge} host (16 vCPU, 64\,GB RAM, $1\times$ NVIDIA A10G 24\,GB VRAM, 600\,GB NVMe) with per-trial checkpointing and a Bedrock authentication circuit breaker. Bedrock models (\texttt{claude} with static-prefix prompt caching, \texttt{nova\_pro}) ran in parallel worker pools concurrently with local \texttt{qwen25vl} served via vLLM (\texttt{--max-model-len 16384}, \texttt{--max-num-seqs 4}, peak VRAM $\approx 18.3$\,GiB / 23.0\,GiB, zero OOM). WebArena ran in site-isolated Postmill and Magento Docker containers ($\approx 4$\,s and $\approx 10$\,s database resets), while OSWorld ran across four sharded Ubuntu~22.04 desktop containers (\texttt{osworld-desktop:local}, Xvfb + AT-SPI, $\approx 3.1$\,s reset). Decoupling the eight ablation variants onto the 36-task Claude slice (1{,}728 ablation trials) kept the complete preregistered grid tractable at 28{,}863 trials instead of over 59{,}000 runs.
+\paragraph{Execution environment, manifest reconciliation, and compute accounting.}
+Table~\ref{tab:manifest} reconciles every one of the 28{,}863 trials across freshly re-executed \texttt{mint-cua-1.2} (\texttt{code\_v3}) runs (17{,}007 trials) and invariant carried-forward (\texttt{code\_v2}) cells (11{,}856 trials) sharing identical \texttt{plan\_sha256} digests. All 28{,}863 trials ran on a single AWS EC2 \texttt{g5.4xlarge} host (16 vCPU, 64\,GB RAM, $1\times$ NVIDIA A10G 24\,GB VRAM, 600\,GB NVMe) with per-trial checkpointing and a Bedrock authentication circuit breaker. Bedrock models (\texttt{claude} with static-prefix prompt caching, \texttt{nova\_pro}) ran in parallel worker pools concurrently with local \texttt{qwen25vl} served via vLLM (\texttt{--max-model-len 16384}, \texttt{--max-num-seqs 4}, peak VRAM $\approx 18.3$\,GiB / 23.0\,GiB, zero OOM). WebArena ran in site-isolated Postmill and Magento Docker containers ($\approx 4$\,s and $\approx 10$\,s database resets), while OSWorld ran across four sharded Ubuntu~22.04 desktop containers (\texttt{osworld-desktop:local}, Xvfb + AT-SPI, $\approx 3.1$\,s reset). Decoupling the eight ablation variants onto the 36-task Claude slice (1{,}728 ablation trials) kept the complete preregistered grid tractable at 28{,}863 trials instead of over 59{,}000 runs.
+
+\begin{table*}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\caption{\textbf{Reconciled execution manifest across all 28{,}863 trials (\texttt{code\_v3}).} Every carried-forward baseline adapter executed without importing \texttt{mint-cua} and preserved exact \texttt{plan\_sha256} parity.}
+\label{tab:manifest}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lp{5.8cm}crl@{}}
+\toprule Cohort & Included cells & Models $\times$ Seeds & Trials & Execution status \\
+\midrule
+RQ1 Coverage & \texttt{frozen\_plan} across STEER (90), WebArena (130), OSWorld (50) & $3 \times 3$ & 2{,}430 & Carried forward (\texttt{plan\_sha256} invariant) \\
+RQ2 Main (Carry-Fwd) & STEER \texttt{react}/\texttt{camel}/\texttt{sacua}; WebArena \texttt{react}; matched \texttt{cobra} (STEER 487 + WA 626) & $3 \times 3 \times 2$ & 9{,}426 & Carried forward (no \texttt{mint-cua} import) \\
+RQ2 Main (Re-Exec) & All \texttt{mint} (4{,}860); OSWorld 5 systems (3{,}600 excl.\ \texttt{mint}); WebArena \texttt{camel}/\texttt{sacua} (4{,}680); re-aligned \texttt{cobra} (1{,}734) & $3 \times 3 \times 2$ & 14{,}874 & Re-executed (\texttt{mint-cua-1.2}) \\
+RQ2 Ablations & All 8 single-component ablations on 36-task slice (clean + standard) & $1 \times 3 \times 2$ & 1{,}728 & Re-executed (\texttt{mint-cua-1.2}) \\
+RQ3 Adaptive & \texttt{mint} across 45 held-out tasks (3 stress classes) & $3 \times 3$ & 405 & Re-executed (\texttt{mint-cua-1.2}) \\
+\midrule
+\textbf{Total} & \textbf{270 primary + 45 adaptive tasks (160/160 cohorts)} & & \textbf{28{,}863} & \textbf{17{,}007 re-exec + 11{,}856 carry-fwd} \\
+\bottomrule
+\end{tabular*}
+\end{table*}
