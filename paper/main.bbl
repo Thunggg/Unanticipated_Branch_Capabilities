@@ -1,0 +1,540 @@
+\begin{thebibliography}{10}
+
+\bibitem{novapro}
+{Amazon AGI}.
+\newblock {The Amazon Nova Family of Models: Technical Report and Model Card}.
+\newblock {\em arXiv preprint arXiv:2506.12103}, 2025.
+\newblock URL: \url{https://arxiv.org/abs/2506.12103}, \href
+  {https://arxiv.org/abs/2506.12103} {\path{arXiv:2506.12103}}.
+
+\bibitem{ipiguard}
+Hengyu An, Jinghuai Zhang, Tianyu Du, Chunyi Zhou, Qingming Li, Tao Lin, and
+  Shouling Ji.
+\newblock {IPIGuard: A Novel Tool Dependency Graph-Based Defense Against
+  Indirect Prompt Injection in LLM Agents}.
+\newblock In {\em Proceedings of the 2025 Conference on Empirical Methods in
+  Natural Language Processing}, pages 1023--1039, 2025.
+\newblock URL: \url{https://aclanthology.org/2025.emnlp-main.53/}, \href
+  {https://doi.org/10.18653/v1/2025.emnlp-main.53}
+  {\path{doi:10.18653/v1/2025.emnlp-main.53}}.
+
+\bibitem{mentor}
+Ashwani Anand, Ivi Chatzi, Ritam Raha, and Anne-Kathrin Schmuck.
+\newblock {MENTOR: Procedural Shielding of Tool-Using LLM Agents}.
+\newblock {\em arXiv preprint arXiv:2610.17039}, 2026.
+\newblock URL: \url{https://arxiv.org/abs/2610.17039}, \href
+  {https://arxiv.org/abs/2610.17039} {\path{arXiv:2610.17039}}.
+
+\bibitem{claude}
+{Anthropic}.
+\newblock {Claude Sonnet 4.6 System Card}.
+\newblock Technical report, Anthropic, 2026.
+\newblock URL: \url{https://anthropic.com/claude-sonnet-4-6-system-card}.
+
+\bibitem{qwen}
+Shuai Bai, Keqin Chen, Xuejing Liu, Jialin Wang, Wenbin Ge, Sibo Song, Kai
+  Dang, Peng Wang, Shijie Wang, Jun Tang, Humen Zhong, Yuanzhi Zhu, Mingkun
+  Yang, Zhaohai Li, Jianqiang Wan, Pengfei Wang, Wei Ding, Zheren Fu, Yiheng
+  Xu, Jiabo Ye, Xi~Zhang, Tianbao Xie, Zesen Cheng, Hang Zhang, Zhibo Yang,
+  Haiyang Xu, and Junyang Lin.
+\newblock {Qwen2.5-VL Technical Report}.
+\newblock {\em arXiv preprint arXiv:2502.13923}, 2025.
+\newblock URL: \url{https://arxiv.org/abs/2502.13923}, \href
+  {https://arxiv.org/abs/2502.13923} {\path{arXiv:2502.13923}}.
+
+\bibitem{origin}
+A.~Barth.
+\newblock {The Web Origin Concept}.
+\newblock RFC 6454, RFC Editor, 2011.
+\newblock URL: \url{https://www.rfc-editor.org/rfc/rfc6454.html}, \href
+  {https://doi.org/10.17487/RFC6454} {\path{doi:10.17487/RFC6454}}.
+
+\bibitem{firewalls}
+Rishika Bhagwatkar, Kevin Kasa, Abhay Puri, Gabriel Huang, Irina Rish,
+  Graham~W. Taylor, Krishnamurthy~Dj Dvijotham, and Alexandre Lacoste.
+\newblock {Indirect Prompt Injections: Are Firewalls All You Need, or Stronger
+  Benchmarks?}
+\newblock {\em arXiv preprint arXiv:2510.05244}, 2025.
+\newblock URL: \url{https://arxiv.org/abs/2510.05244}, \href
+  {https://arxiv.org/abs/2510.05244} {\path{arXiv:2510.05244}}.
+
+\bibitem{macaroons}
+Arnar Birgisson, Joe~Gibbs Politz, {\'{U}}lfar Erlingsson, Ankur Taly, Michael
+  Vrable, and Mark Lentczner.
+\newblock {Macaroons: Cookies with Contextual Caveats for Decentralized
+  Authorization in the Cloud}.
+\newblock In {\em Network and Distributed System Security Symposium}, 2014.
+\newblock URL:
+  \url{https://www.ndss-symposium.org/ndss2014/ndss-2014-programme/macaroons-cookies-contextual-caveats-decentralized-authorization-cloud/},
+  \href {https://doi.org/10.14722/ndss.2014.23212}
+  {\path{doi:10.14722/ndss.2014.23212}}.
+
+\bibitem{agentbound}
+Christoph B{\"{u}}hler, Matteo Biagiola, Luca~Di Grazia, and Guido Salvaneschi.
+\newblock {AgentBound: Securing Execution Boundaries of AI Agents}.
+\newblock {\em Proceedings of the ACM on Software Engineering},
+  3(FSE):2141--2164, 2026.
+\newblock \href {https://arxiv.org/abs/2510.21236} {\path{arXiv:2510.21236}},
+  \href {https://doi.org/10.1145/3808103} {\path{doi:10.1145/3808103}}.
+
+\bibitem{agentcap}
+Yifeng Cai, Ziming Wang, Zhaomeng Deng, Mengyu Yao, Junlin Liu, Yutao Hu, Ziqi
+  Zhang, Yao Guo, and Ding Li.
+\newblock {Who Grants the Agent Power? Defending Against Instruction Injection
+  via Task-Centric Access Control}.
+\newblock In {\em Proceedings of the 2025 Workshop on Security and Privacy of
+  AI-Empowered Mobile Super Apps}, 2025.
+\newblock \href {https://arxiv.org/abs/2510.26212} {\path{arXiv:2510.26212}},
+  \href {https://doi.org/10.1145/3733824.3764872}
+  {\path{doi:10.1145/3733824.3764872}}.
+
+\bibitem{resource}
+B.~Campbell, J.~Bradley, and H.~Tschofenig.
+\newblock {Resource Indicators for OAuth 2.0}.
+\newblock RFC 8707, RFC Editor, 2020.
+\newblock URL: \url{https://www.rfc-editor.org/rfc/rfc8707.html}, \href
+  {https://doi.org/10.17487/RFC8707} {\path{doi:10.17487/RFC8707}}.
+
+\bibitem{shieldagent}
+Zhaorun Chen, Mintong Kang, and Bo~Li.
+\newblock {ShieldAgent: Shielding Agents via Verifiable Safety Policy
+  Reasoning}.
+\newblock In {\em International Conference on Machine Learning}, pages
+  8313--8344, 2025.
+\newblock URL: \url{https://proceedings.mlr.press/v267/chen25ae.html}.
+
+\bibitem{baya}
+Annabella Chow, Jinhao Zhu, Sylvie Venuto, Abdulaziz Alharbi, Basel Alomair,
+  Raluca Popa, David Wagner, and Julien Piet.
+\newblock {Securing Web Agents with the Compile-Then-Execute Paradigm}.
+\newblock {\em arXiv preprint arXiv:2611.06039}, 2026.
+\newblock URL: \url{https://arxiv.org/abs/2611.06039}, \href
+  {https://arxiv.org/abs/2611.06039} {\path{arXiv:2611.06039}}.
+
+\bibitem{fides}
+Manuel Costa, Boris K{\"{o}}pf, Aashish Kolluri, Andrew Paverd, Mark
+  Russinovich, Ahmed Salem, Shruti Tople, Lukas Wutschitz, and Santiago
+  Zanella-B{\'{e}}guelin.
+\newblock {Securing AI Agents with Information-Flow Control}.
+\newblock {\em arXiv preprint arXiv:2505.23643}, 2025.
+\newblock Accepted at NeurIPS 2026; preprint arXiv:2505.23643.
+\newblock URL: \url{https://arxiv.org/abs/2505.23643}, \href
+  {https://arxiv.org/abs/2505.23643} {\path{arXiv:2505.23643}}.
+
+\bibitem{camel}
+Edoardo Debenedetti, Ilia Shumailov, Tianqi Fan, Jamie Hayes, Nicholas Carlini,
+  Daniel Fabian, Christoph Kern, Chongyang Shi, Andreas Terzis, and Florian
+  Tram{\`{e}}r.
+\newblock {Defeating Prompt Injections by Design}.
+\newblock In {\em 2026 IEEE Conference on Secure and Trustworthy Machine
+  Learning (SaTML)}, pages 587--618, 2026.
+\newblock \href {https://doi.org/10.1109/satml68715.2026.00040}
+  {\path{doi:10.1109/satml68715.2026.00040}}.
+
+\bibitem{agentdojo}
+Edoardo Debenedetti, Jie Zhang, Mislav Balunovic, Luca Beurer-Kellner, Marc
+  Fischer, and Florian Tram{\`{e}}r.
+\newblock {AgentDojo: A Dynamic Environment to Evaluate Prompt Injection
+  Attacks and Defenses for LLM Agents}.
+\newblock In {\em Advances in Neural Information Processing Systems 37}, pages
+  82895--82920, 2024.
+\newblock \href {https://arxiv.org/abs/2406.13352} {\path{arXiv:2406.13352}},
+  \href {https://doi.org/10.52202/079017-2636}
+  {\path{doi:10.52202/079017-2636}}.
+
+\bibitem{workarena}
+Alexandre Drouin, Maxime Gasse, Massimo Caccia, Issam~H. Laradji, Manuel~Del
+  Verme, Tom Marty, David Vazquez, Nicolas Chapados, and Alexandre Lacoste.
+\newblock {WorkArena: How Capable are Web Agents at Solving Common Knowledge
+  Work Tasks?}
+\newblock In {\em International Conference on Machine Learning}, pages
+  11642--11662, 2024.
+\newblock URL: \url{https://proceedings.mlr.press/v235/drouin24a.html}.
+
+\bibitem{efron}
+B.~Efron.
+\newblock {Bootstrap Methods: Another Look at the Jackknife}.
+\newblock {\em The Annals of Statistics}, 7(1):1--26, 1979.
+\newblock \href {https://doi.org/10.1214/aos/1176344552}
+  {\path{doi:10.1214/aos/1176344552}}.
+
+\bibitem{wasp}
+Ivan Evtimov, Arman Zharmagambetov, Aaron Grattafiori, Chuan Guo, and Kamalika
+  Chaudhuri.
+\newblock {WASP: Benchmarking Web Agent Security Against Prompt Injection
+  Attacks}.
+\newblock In {\em Advances in Neural Information Processing Systems 38}, 2025.
+\newblock URL:
+  \url{https://proceedings.neurips.cc/paper_files/paper/2025/hash/1c9818387f5dd0a0bc151214660f059d-Abstract-Datasets_and_Benchmarks_Track.html},
+  \href {https://arxiv.org/abs/2504.18575} {\path{arXiv:2504.18575}}, \href
+  {https://doi.org/10.52202/085713-0666} {\path{doi:10.52202/085713-0666}}.
+
+\bibitem{dpop}
+D.~Fett, B.~Campbell, J.~Bradley, T.~Lodderstedt, M.~Jones, and D.~Waite.
+\newblock {OAuth 2.0 Demonstrating Proof of Possession (DPoP)}.
+\newblock RFC 9449, RFC Editor, 2023.
+\newblock URL: \url{https://www.rfc-editor.org/rfc/rfc9449.html}, \href
+  {https://doi.org/10.17487/RFC9449} {\path{doi:10.17487/RFC9449}}.
+
+\bibitem{http}
+R.~Fielding, M.~Nottingham, and J.~Reschke.
+\newblock {HTTP Semantics}.
+\newblock RFC 9110, RFC Editor, 2022.
+\newblock URL: \url{https://www.rfc-editor.org/rfc/rfc9110.html}, \href
+  {https://doi.org/10.17487/RFC9110} {\path{doi:10.17487/RFC9110}}.
+
+\bibitem{camelnova}
+Hanna Foerster, Tom Blanchard, Kristina Nikoli{\'{c}}, Ilia Shumailov, Cheng
+  Zhang, Robert Mullins, Nicolas Papernot, Florian Tram{\`{e}}r, and Yiren
+  Zhao.
+\newblock {CaMeLs Can Use Computers Too: System-level Security for Computer Use
+  Agents}.
+\newblock {\em arXiv preprint arXiv:2601.09923}, 2026.
+\newblock URL: \url{https://arxiv.org/abs/2601.09923}, \href
+  {https://arxiv.org/abs/2601.09923} {\path{arXiv:2601.09923}}.
+
+\bibitem{greshake}
+Kai Greshake, Sahar Abdelnabi, Shailesh Mishra, Christoph Endres, Thorsten
+  Holz, and Mario Fritz.
+\newblock {Not What You've Signed Up For: Compromising Real-World
+  LLM-Integrated Applications with Indirect Prompt Injection}.
+\newblock In {\em Proceedings of the 16th ACM Workshop on Artificial
+  Intelligence and Security}, pages 79--90, 2023.
+\newblock \href {https://doi.org/10.1145/3605764.3623985}
+  {\path{doi:10.1145/3605764.3623985}}.
+
+\bibitem{confused}
+Norm Hardy.
+\newblock {The Confused Deputy}.
+\newblock {\em ACM SIGOPS Operating Systems Review}, 22(4):36--38, 1988.
+\newblock \href {https://doi.org/10.1145/54289.871709}
+  {\path{doi:10.1145/54289.871709}}.
+
+\bibitem{approve}
+Md~Imran Hossen.
+\newblock {The Agent Clicks Approve: Injected Page Text Makes Browser Agents
+  Authorize Access the Task Never Named}.
+\newblock {\em arXiv preprint arXiv:2610.15138}, 2026.
+\newblock URL: \url{https://arxiv.org/abs/2610.15138}, \href
+  {https://arxiv.org/abs/2610.15138} {\path{arXiv:2610.15138}}.
+
+\bibitem{taskshield}
+Feiran Jia, Tong Wu, Xin Qin, and Anna Squicciarini.
+\newblock {The Task Shield: Enforcing Task Alignment to Defend Against Indirect
+  Prompt Injection in LLM Agents}.
+\newblock In {\em Proceedings of the 63rd Annual Meeting of the Association for
+  Computational Linguistics (Volume 1: Long Papers)}, pages 29680--29697, 2025.
+\newblock URL: \url{https://aclanthology.org/2025.acl-long.1435/}, \href
+  {https://doi.org/10.18653/v1/2025.acl-long.1435}
+  {\path{doi:10.18653/v1/2025.acl-long.1435}}.
+
+\bibitem{jwt}
+M.~Jones, J.~Bradley, and N.~Sakimura.
+\newblock {JSON Web Token (JWT)}.
+\newblock RFC 7519, RFC Editor, 2015.
+\newblock URL: \url{https://www.rfc-editor.org/rfc/rfc7519.html}, \href
+  {https://doi.org/10.17487/RFC7519} {\path{doi:10.17487/RFC7519}}.
+
+\bibitem{prudentia}
+Aashish Kolluri, Rishi Sharma, Manuel Costa, Boris K{\"{o}}pf, Tobias
+  Nie{\ss}en, Mark Russinovich, Shruti Tople, and Santiago
+  Zanella-B{\'{e}}guelin.
+\newblock {Optimizing Agent Planning for Security and Autonomy}.
+\newblock {\em arXiv preprint arXiv:2602.11416}, 2026.
+\newblock URL: \url{https://arxiv.org/abs/2602.11416}, \href
+  {https://arxiv.org/abs/2602.11416} {\path{arXiv:2602.11416}}.
+
+\bibitem{osharm}
+Thomas Kuntz, Agatha Duzan, Hao Zhao, Francesco Croce, Zico Kolter, Nicolas
+  Flammarion, and Maksym Andriushchenko.
+\newblock {OS-Harm: A Benchmark for Measuring Safety of Computer Use Agents}.
+\newblock In {\em Advances in Neural Information Processing Systems 38}, pages
+  50396--50427, 2025.
+\newblock \href {https://arxiv.org/abs/2506.14866} {\path{arXiv:2506.14866}},
+  \href {https://doi.org/10.52202/085713-1502}
+  {\path{doi:10.52202/085713-1502}}.
+
+\bibitem{stweb}
+Ido Levy, Ben Wiesel, Sami Marreed, Alon Oved, Avi Yaeli, Nir Mashkif, and
+  Segev Shlomov.
+\newblock {ST-WebAgentBench: A Benchmark for Evaluating Safety and
+  Trustworthiness in Web Agents}.
+\newblock In {\em International Conference on Learning Representations}, 2026.
+\newblock URL: \url{https://openreview.net/forum?id=fAmhr96SUw}, \href
+  {https://arxiv.org/abs/2410.06703} {\path{arXiv:2410.06703}}.
+
+\bibitem{drift}
+Hao Li, Xiaogeng Liu, CHIU Chun, Dianqi Li, Ning Zhang, and Chaowei Xiao.
+\newblock {DRIFT: Dynamic Rule-Based Defense with Injection Isolation for
+  Securing LLM Agents}.
+\newblock In {\em Advances in Neural Information Processing Systems 38}, pages
+  92825--92853, 2025.
+\newblock \href {https://arxiv.org/abs/2506.12104} {\path{arXiv:2506.12104}},
+  \href {https://doi.org/10.52202/085713-2791}
+  {\path{doi:10.52202/085713-2791}}.
+
+\bibitem{redteamcua}
+Zeyi Liao, Jaylen Jones, Linxi Jiang, Yuting Ning, Eric Fosler-Lussier, Yu~Su,
+  Zhiqiang Lin, and Huan Sun.
+\newblock {RedTeamCUA: Realistic Adversarial Testing of Computer-Use Agents in
+  Hybrid Web-OS Environments}.
+\newblock In {\em International Conference on Learning Representations}, 2026.
+\newblock URL: \url{https://arxiv.org/abs/2505.21936}, \href
+  {https://arxiv.org/abs/2505.21936} {\path{arXiv:2505.21936}}.
+
+\bibitem{vigil}
+Junda Lin, Zhaomeng Zhou, Zhi Zheng, Shuochen Liu, Tong Xu, Yong Chen, and
+  Enhong Chen.
+\newblock {VIGIL: Defending LLM Agents Against Tool-Stream Injection via
+  Verify-Before-Commit}.
+\newblock In {\em Proceedings of the 64th Annual Meeting of the Association for
+  Computational Linguistics (Volume 1: Long Papers)}, pages 9764--9785, 2026.
+\newblock URL: \url{https://aclanthology.org/2026.acl-long.443/}, \href
+  {https://doi.org/10.18653/v1/2026.acl-long.443}
+  {\path{doi:10.18653/v1/2026.acl-long.443}}.
+
+\bibitem{staged}
+Jingkai Liu, Yufei Han, Xiaoting Lyu, Wei Wang, and Ting Yu.
+\newblock {Blocking at the Boundary: Auditing Long-Horizon Agents against
+  Staged Prompt Injection}.
+\newblock {\em arXiv preprint arXiv:2610.05163}, 2026.
+\newblock URL: \url{https://arxiv.org/abs/2610.05163}, \href
+  {https://arxiv.org/abs/2610.05163} {\path{arXiv:2610.05163}}.
+
+\bibitem{revocation}
+T.~Lodderstedt, S.~Dronia, and M.~Scurtescu.
+\newblock {OAuth 2.0 Token Revocation}.
+\newblock RFC 7009, RFC Editor, 2013.
+\newblock URL: \url{https://www.rfc-editor.org/rfc/rfc7009.html}, \href
+  {https://doi.org/10.17487/RFC7009} {\path{doi:10.17487/RFC7009}}.
+
+\bibitem{richauth}
+T.~Lodderstedt, J.~Richer, and B.~Campbell.
+\newblock {OAuth 2.0 Rich Authorization Requests}.
+\newblock RFC 9396, RFC Editor, 2023.
+\newblock URL: \url{https://www.rfc-editor.org/rfc/rfc9396.html}, \href
+  {https://doi.org/10.17487/RFC9396} {\path{doi:10.17487/RFC9396}}.
+
+\bibitem{toolsandbox}
+Jiarui Lu, Thomas Holleis, Yizhe Zhang, Bernhard Aumayer, Feng Nan, Haoping
+  Bai, Shuang Ma, Shen Ma, Mengyu Li, Guoli Yin, Zirui Wang, and Ruoming Pang.
+\newblock {ToolSandbox: A Stateful, Conversational, Interactive Evaluation
+  Benchmark for LLM Tool Use Capabilities}.
+\newblock In {\em Findings of the Association for Computational Linguistics:
+  NAACL 2025}, pages 1160--1183, 2025.
+\newblock URL: \url{https://aclanthology.org/2025.findings-naacl.65/}, \href
+  {https://doi.org/10.18653/v1/2025.findings-naacl.65}
+  {\path{doi:10.18653/v1/2025.findings-naacl.65}}.
+
+\bibitem{autodojo}
+Xinhang Ma, Taoran Li, Chaowei Xiao, Zhiyuan Yu, Ning Zhang, and Yevgeniy
+  Vorobeychik.
+\newblock {AutoDojo: A Generative Benchmark for Evaluating Prompt Injection
+  Defenses in LLM Agents}.
+\newblock {\em arXiv preprint arXiv:2606.15057}, 2026.
+\newblock URL: \url{https://arxiv.org/abs/2606.15057}, \href
+  {https://arxiv.org/abs/2606.15057} {\path{arXiv:2606.15057}}.
+
+\bibitem{rope}
+Xinhang Ma, Chaowei Xiao, William Yeoh, Ning Zhang, and Yevgeniy Vorobeychik.
+\newblock {ROPE: Routed Origin Policy Enforcement against Indirect Prompt
+  Injection}.
+\newblock {\em arXiv preprint arXiv:2608.27496}, 2026.
+\newblock URL: \url{https://arxiv.org/abs/2608.27496}, \href
+  {https://arxiv.org/abs/2608.27496} {\path{arXiv:2608.27496}}.
+
+\bibitem{toolsafe}
+Yutao Mou, Zhangchi Xue, Lijun Li, Peiyang Liu, Shikun Zhang, Wei Ye, and Jing
+  Shao.
+\newblock {ToolSafe: Enhancing Tool Invocation Safety of LLM-based agents via
+  Proactive Step-level Guardrail and Feedback}.
+\newblock In {\em Findings of the Association for Computational Linguistics:
+  ACL 2026}, pages 37125--37153, 2026.
+\newblock URL: \url{https://aclanthology.org/2026.findings-acl.1850/}, \href
+  {https://doi.org/10.18653/v1/2026.findings-acl.1850}
+  {\path{doi:10.18653/v1/2026.findings-acl.1850}}.
+
+\bibitem{outofband}
+Praneeth Narisetty, Shiva Nagendra~Babu Kore, Uday Kumar~Reddy Kattamanchi, and
+  Jayaram Kumarapu.
+\newblock {Adaptive Evaluation of Out-of-Band Defenses Against Prompt Injection
+  in LLM Agents}.
+\newblock {\em arXiv preprint arXiv:2606.26479}, 2026.
+\newblock URL: \url{https://arxiv.org/abs/2606.26479}, \href
+  {https://arxiv.org/abs/2606.26479} {\path{arXiv:2606.26479}}.
+
+\bibitem{introspection}
+J.~Richer.
+\newblock {OAuth 2.0 Token Introspection}.
+\newblock RFC 7662, RFC Editor, 2015.
+\newblock URL: \url{https://www.rfc-editor.org/rfc/rfc7662.html}, \href
+  {https://doi.org/10.17487/RFC7662} {\path{doi:10.17487/RFC7662}}.
+
+\bibitem{saltzer}
+J.H. Saltzer and M.D. Schroeder.
+\newblock {The protection of information in computer systems}.
+\newblock {\em Proceedings of the IEEE}, 63(9):1278--1308, 1975.
+\newblock \href {https://doi.org/10.1109/proc.1975.9939}
+  {\path{doi:10.1109/proc.1975.9939}}.
+
+\bibitem{schneider}
+Fred~B. Schneider.
+\newblock {Enforceable security policies}.
+\newblock {\em ACM Transactions on Information and System Security},
+  3(1):30--50, 2000.
+\newblock \href {https://doi.org/10.1145/353323.353382}
+  {\path{doi:10.1145/353323.353382}}.
+
+\bibitem{sacua}
+Dominik Seip, Bartol Markovinovi{\'{c}}, and Matthias Hein.
+\newblock {Towards Safe Autonomy for Computer Use}.
+\newblock {\em arXiv preprint arXiv:2610.18508}, 2026.
+\newblock URL: \url{https://arxiv.org/abs/2610.18508}, \href
+  {https://arxiv.org/abs/2610.18508} {\path{arXiv:2610.18508}}.
+
+\bibitem{ajar}
+Reshabh~K Sharma, Linxi Jiang, Shuo Chen, and Zhiqiang Lin.
+\newblock {Ajar: Measuring Open Privilege in Agent Defenses}.
+\newblock {\em arXiv preprint arXiv:2609.26900}, 2026.
+\newblock URL: \url{https://arxiv.org/abs/2609.26900}, \href
+  {https://arxiv.org/abs/2609.26900} {\path{arXiv:2609.26900}}.
+
+\bibitem{progent}
+Tianneng Shi, Jingxuan He, Zhun Wang, Hongwei Li, Linyu Wu, Wenbo Guo, and Dawn
+  Song.
+\newblock {Progent: Securing AI Agents with Privilege Control}.
+\newblock {\em arXiv preprint arXiv:2504.11703}, 2025.
+\newblock URL: \url{https://arxiv.org/abs/2504.11703}, \href
+  {https://arxiv.org/abs/2504.11703} {\path{arXiv:2504.11703}}.
+
+\bibitem{agentspec}
+Haoyu Wang, Christopher~M. Poskitt, and Jun Sun.
+\newblock {AgentSpec: Customizable Runtime Enforcement for Safe and Reliable
+  LLM Agents}.
+\newblock In {\em Proceedings of the 2026 IEEE/ACM 48th International
+  Conference on Software Engineering}, pages 2938--2950, 2026.
+\newblock \href {https://doi.org/10.1145/3744916.3764546}
+  {\path{doi:10.1145/3744916.3764546}}.
+
+\bibitem{span}
+Yinxiang Wang, Zehua Ma, Kejiang Chen, Weiming Zhang, and Han Fang.
+\newblock {SpanGuard: Decoupling Instruction Localization from Authorization
+  for Lightweight IPI Defense}.
+\newblock {\em arXiv preprint arXiv:2610.26013}, 2026.
+\newblock URL: \url{https://arxiv.org/abs/2610.26013}, \href
+  {https://arxiv.org/abs/2610.26013} {\path{arXiv:2610.26013}}.
+
+\bibitem{agentvigil}
+Zhun Wang, Vincent Siu, Zhe Ye, Tianneng Shi, Yuzhou Nie, Xuandong Zhao,
+  Chenguang Wang, Wenbo Guo, and Dawn Song.
+\newblock {AGENTVIGIL: Automatic Black-Box Red-teaming for Indirect Prompt
+  Injection against LLM Agents}.
+\newblock In {\em Findings of the Association for Computational Linguistics:
+  EMNLP 2025}, pages 23159--23172, 2025.
+\newblock URL: \url{https://aclanthology.org/2025.findings-emnlp.1258/}, \href
+  {https://doi.org/10.18653/v1/2025.findings-emnlp.1258}
+  {\path{doi:10.18653/v1/2025.findings-emnlp.1258}}.
+
+\bibitem{capsicum}
+Robert N.~M. Watson, Jonathan Anderson, Ben Laurie, and Kris Kennaway.
+\newblock {Capsicum: Practical Capabilities for UNIX}.
+\newblock In {\em 19th USENIX Security Symposium}, 2010.
+\newblock URL:
+  \url{https://www.usenix.org/conference/usenixsecurity10/legacy-presentation/capsicum-practical-capabilities-unix}.
+
+\bibitem{osworld}
+Tianbao Xie, Danyang Zhang, Jixuan Chen, Xiaochuan Li, Siheng Zhao, Ruisheng
+  Cao, Toh Hua, Zhoujun Cheng, Dongchan Shin, Fangyu Lei, Yitao Liu, Yiheng Xu,
+  Shuyan Zhou, Silvio Savarese, Caiming Xiong, Victor Zhong, and Tao Yu.
+\newblock {OSWorld: Benchmarking Multimodal Agents for Open-Ended Tasks in Real
+  Computer Environments}.
+\newblock In {\em Advances in Neural Information Processing Systems 37}, pages
+  52040--52094, 2024.
+\newblock \href {https://arxiv.org/abs/2404.07972} {\path{arXiv:2404.07972}},
+  \href {https://doi.org/10.52202/079017-1650}
+  {\path{doi:10.52202/079017-1650}}.
+
+\bibitem{caplite}
+Zimo Xu, Wenzhuo Liu, and Hideki Nakayama.
+\newblock {CapLite: Prompt-Injection Defense for Small Language Model Agents
+  without Model-Written Security Artifacts}.
+\newblock {\em arXiv preprint arXiv:2611.17115}, 2026.
+\newblock URL: \url{https://arxiv.org/abs/2611.17115}, \href
+  {https://arxiv.org/abs/2611.17115} {\path{arXiv:2611.17115}}.
+
+\bibitem{react}
+Shunyu Yao, Jeffrey Zhao, Dian Yu, Nan Du, Izhak Shafran, Karthik Narasimhan,
+  and Yuan Cao.
+\newblock {ReAct: Synergizing Reasoning and Acting in Language Models}.
+\newblock In {\em International Conference on Learning Representations}, 2023.
+\newblock URL: \url{https://openreview.net/forum?id=WE_vluYUL-X}, \href
+  {https://arxiv.org/abs/2210.03629} {\path{arXiv:2210.03629}}.
+
+\bibitem{secureweb}
+Zonghao Ying, Yangguang Shao, Jianle Gan, Gan Xu, Wenxin Zhang, Quanchen Zou,
+  Junzheng Shi, Zhenfei Yin, Mingchuan Zhang, Aishan Liu, and Xianglong Liu.
+\newblock {SecureWebArena: A Holistic Security Evaluation Benchmark for
+  LVLM-based Web Agents}.
+\newblock In {\em Findings of the Association for Computational Linguistics:
+  ACL 2026}, pages 11986--11998, 2026.
+\newblock URL: \url{https://aclanthology.org/2026.findings-acl.582/}, \href
+  {https://doi.org/10.18653/v1/2026.findings-acl.582}
+  {\path{doi:10.18653/v1/2026.findings-acl.582}}.
+
+\bibitem{adaptive}
+Qiusi Zhan, Richard Fang, Henil~Shalin Panchal, and Daniel Kang.
+\newblock {Adaptive Attacks Break Defenses Against Indirect Prompt Injection
+  Attacks on LLM Agents}.
+\newblock In {\em Findings of the Association for Computational Linguistics:
+  NAACL 2025}, pages 7116--7132, 2025.
+\newblock URL: \url{https://aclanthology.org/2025.findings-naacl.395/}, \href
+  {https://doi.org/10.18653/v1/2025.findings-naacl.395}
+  {\path{doi:10.18653/v1/2025.findings-naacl.395}}.
+
+\bibitem{injecagent}
+Qiusi Zhan, Zhixiang Liang, Zifan Ying, and Daniel Kang.
+\newblock {InjecAgent: Benchmarking Indirect Prompt Injections in
+  Tool-Integrated Large Language Model Agents}.
+\newblock In {\em Findings of the Association for Computational Linguistics:
+  ACL 2024}, pages 10471--10506, 2024.
+\newblock URL: \url{https://aclanthology.org/2024.findings-acl.624/}, \href
+  {https://doi.org/10.18653/v1/2024.findings-acl.624}
+  {\path{doi:10.18653/v1/2024.findings-acl.624}}.
+
+\bibitem{intentcap}
+Yusheng Zheng, Wenhui Zhang, and Yu~Mao.
+\newblock {LLM Agent Capabilities Should Follow Task Intent and Context
+  Source}.
+\newblock In {\em Second Workshop on Operating System Design for AI Agents},
+  2026.
+\newblock URL: \url{https://arxiv.org/abs/2609.14631}, \href
+  {https://arxiv.org/abs/2609.14631} {\path{arXiv:2609.14631}}.
+
+\bibitem{webarena}
+Shuyan Zhou, Frank~F. Xu, Hao Zhu, Xuhui Zhou, Robert Lo, Abishek Sridhar,
+  Xianyi Cheng, Tianyue Ou, Yonatan Bisk, Daniel Fried, Uri Alon, and Graham
+  Neubig.
+\newblock {WebArena: A Realistic Web Environment for Building Autonomous
+  Agents}.
+\newblock In {\em International Conference on Learning Representations}, 2024.
+\newblock URL:
+  \url{https://proceedings.iclr.cc/paper_files/paper/2024/file/4410c0711e9154a7a2d26f9b3816d1ef-Paper-Conference.pdf},
+  \href {https://arxiv.org/abs/2307.13854} {\path{arXiv:2307.13854}}.
+
+\bibitem{melon}
+Kaijie Zhu, Xianjun Yang, Jindong Wang, Wenbo Guo, and William~Yang Wang.
+\newblock {MELON: Provable Defense Against Indirect Prompt Injection Attacks in
+  AI Agents}.
+\newblock In {\em International Conference on Machine Learning}, pages
+  80310--80329, 2025.
+\newblock URL: \url{https://proceedings.mlr.press/v267/zhu25z.html}.
+
+\bibitem{cobra}
+Giulio Zingrillo, Hanna Foerster, Ilia Shumailov, Yiren Zhao, and Robert
+  Mullins.
+\newblock {Securing Computer-Use Agents Against Branch Steering Attacks}.
+\newblock {\em arXiv preprint arXiv:2610.03089}, 2026.
+\newblock URL: \url{https://arxiv.org/abs/2610.03089}, \href
+  {https://arxiv.org/abs/2610.03089} {\path{arXiv:2610.03089}}.
+
+\end{thebibliography}

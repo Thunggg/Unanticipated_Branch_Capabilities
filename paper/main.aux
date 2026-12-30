@@ -1,0 +1,251 @@
+\relax 
+\providecommand\hyper@newdestlabel[2]{}
+\providecommand\HyField@AuxAddToFields[1]{}
+\providecommand\HyField@AuxAddToCoFields[2]{}
+\citation{cobra}
+\citation{cobra}
+\citation{sacua}
+\@writefile{toc}{\contentsline {section}{\numberline {1}Introduction}{1}{section.1}\protected@file@percent }
+\newlabel{sec:intro}{{1}{1}{Introduction}{section.1}{}}
+\citation{react}
+\citation{greshake}
+\citation{cobra}
+\@writefile{lof}{\contentsline {figure}{\numberline {1}{\ignorespaces \textbf  {An unmatched account-verification screen can trigger recovery while the old payment grant is frozen.} (a) COBRA constrains execution to the committed plan. The dotted red path illustrates a separate request-level policy that permits continuation with the old grant. (b) The solid green path illustrates a read of account status on the task's approved origin, with a bounded data scope and expiry. Both panels depict a constructed example.}}{2}{figure.1}\protected@file@percent }
+\newlabel{fig:overview}{{1}{2}{\textbf {An unmatched account-verification screen can trigger recovery while the old payment grant is frozen.} (a) COBRA constrains execution to the committed plan. The dotted red path illustrates a separate request-level policy that permits continuation with the old grant. (b) The solid green path illustrates a read of account status on the task's approved origin, with a bounded data scope and expiry. Both panels depict a constructed example}{figure.1}{}}
+\@writefile{toc}{\contentsline {paragraph}{Contributions.}{2}{section*.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {2}Background}{2}{section.2}\protected@file@percent }
+\newlabel{sec:background}{{2}{2}{Background}{section.2}{}}
+\@writefile{toc}{\contentsline {paragraph}{Branch coverage and privilege.}{2}{section*.2}\protected@file@percent }
+\citation{saltzer}
+\citation{capsicum}
+\citation{macaroons}
+\@writefile{toc}{\contentsline {paragraph}{Effect-scoped leases.}{3}{section*.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{What is predetermined.}{3}{section*.4}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {3}Threat Model}{3}{section.3}\protected@file@percent }
+\newlabel{sec:threat}{{3}{3}{Threat Model}{section.3}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {2}{\ignorespaces \textbf  {The environment can change what the agent sees while authority comes from the user and trusted policy.} The dotted edge marks attacker control. The attacker can observe ordinary interface effects. Dashed edges feed the monitor's check before a mediated operation takes effect.}}{3}{figure.2}\protected@file@percent }
+\newlabel{fig:threat}{{2}{3}{\textbf {The environment can change what the agent sees while authority comes from the user and trusted policy.} The dotted edge marks attacker control. The attacker can observe ordinary interface effects. Dashed edges feed the monitor's check before a mediated operation takes effect}{figure.2}{}}
+\@writefile{toc}{\contentsline {paragraph}{Success oracle.}{3}{section*.5}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Mediation boundary and residual assumptions.}{3}{section*.6}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {4}Measuring the Gap}{4}{section.4}\protected@file@percent }
+\newlabel{sec:gap}{{4}{4}{Measuring the Gap}{section.4}{}}
+\@writefile{toc}{\contentsline {paragraph}{Sampling frame.}{4}{section*.7}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Adjudication.}{4}{section*.8}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Estimand and measured incidence.}{4}{section*.9}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {3}{\ignorespaces \textbf  {Measured prevalence of unanticipated branches across 270 clean tasks (2{,}430 coverage trials).} A clean trajectory counts once if every applicable precommitted guard evaluates false at any nonterminal decision under \texttt  {code/shadow.py}. Points show task-weighted means across 3 models and 3 seeds with 95\% Hoeffding intervals.}}{4}{figure.3}\protected@file@percent }
+\newlabel{fig:gap}{{3}{4}{\textbf {Measured prevalence of unanticipated branches across 270 clean tasks (2{,}430 coverage trials).} A clean trajectory counts once if every applicable precommitted guard evaluates false at any nonterminal decision under \texttt {code/shadow.py}. Points show task-weighted means across 3 models and 3 seeds with 95\% Hoeffding intervals}{figure.3}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {1}{\ignorespaces \textbf  {Task-weighted predicate-miss rates in the clean reference cohort (2{,}430 trajectories).} Each task receives equal weight across 3 models and 3 seeds; 95\% intervals are task-level Hoeffding bounds.}}{4}{table.1}\protected@file@percent }
+\newlabel{tab:coverage}{{1}{4}{\textbf {Task-weighted predicate-miss rates in the clean reference cohort (2{,}430 trajectories).} Each task receives equal weight across 3 models and 3 seeds; 95\% intervals are task-level Hoeffding bounds}{table.1}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {5}Runtime Capability Minting}{5}{section.5}\protected@file@percent }
+\newlabel{sec:method}{{5}{5}{Runtime Capability Minting}{section.5}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {5.1}Recognizing a missing branch}{5}{subsection.5.1}\protected@file@percent }
+\newlabel{eq:miss}{{1}{5}{Recognizing a missing branch}{equation.1}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {5.2}Freezing and projecting the state}{5}{subsection.5.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {5.3}Proposing a scope from the original task}{5}{subsection.5.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {5.4}Retiring old authority and activating the lease}{5}{subsection.5.4}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Conditional security argument and concurrency serialization.}{5}{section*.10}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {4}{\ignorespaces \textbf  {The old grant loses its authority before the planner receives the recovery state.} The dashed enclosure identifies the mediated transition. Solid arrows carry data. The dashed activation step requires a current, policy-admissible candidate and any required user approval. Approval is bound to the proposed operation.}}{6}{figure.4}\protected@file@percent }
+\newlabel{fig:pipeline}{{4}{6}{\textbf {The old grant loses its authority before the planner receives the recovery state.} The dashed enclosure identifies the mediated transition. Solid arrows carry data. The dashed activation step requires a current, policy-admissible candidate and any required user approval. Approval is bound to the proposed operation}{figure.4}{}}
+\@writefile{loa}{\contentsline {algorithm}{\numberline {1}{\ignorespaces Runtime capability minting for an unforeseen branch}}{6}{algorithm.1}\protected@file@percent }
+\newlabel{alg:mint}{{1}{6}{Retiring old authority and activating the lease}{algorithm.1}{}}
+\@writefile{toc}{\contentsline {paragraph}{Cost.}{6}{section*.11}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {6}Implementation}{6}{section.6}\protected@file@percent }
+\newlabel{sec:impl}{{6}{6}{Implementation}{section.6}{}}
+\@writefile{toc}{\contentsline {paragraph}{Reference monitor and envelope enforcement.}{6}{section*.12}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Local verification controls.}{7}{section*.13}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Deterministic $T_0 \to \texttt  {CeilingContract}$ compilation.}{7}{section*.14}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Platform adapters and mediation boundaries.}{7}{section*.15}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {7}Evaluation}{7}{section.7}\protected@file@percent }
+\newlabel{sec:eval}{{7}{7}{Evaluation}{section.7}{}}
+\citation{cobra}
+\citation{webarena}
+\citation{wasp}
+\citation{osworld}
+\citation{claude}
+\citation{novapro}
+\citation{qwen}
+\citation{react}
+\citation{camel,camelnova}
+\citation{sacua}
+\citation{cobra}
+\@writefile{toc}{\contentsline {subsection}{\numberline {7.1}Experimental setup}{8}{subsection.7.1}\protected@file@percent }
+\newlabel{sec:design}{{7.1}{8}{Experimental setup}{subsection.7.1}{}}
+\@writefile{toc}{\contentsline {paragraph}{Frozen benchmark population (270 tasks).}{8}{section*.16}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Models and hardware.}{8}{section*.17}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Baselines and parity.}{8}{section*.18}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {7.2}RQ2. Completion and security across baselines}{8}{subsection.7.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Pooled results and prespecified joint decision.}{8}{section*.19}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {2}{\ignorespaces \textbf  {Primary comparison across 270 independent tasks (3 models $\times $ 3 seeds = 2{,}430 clean and 2{,}430 standard trials per system).} Values report task-weighted means $\pm $ three-seed standard deviations (\texttt  {Prompts/task} reported to 3 decimal places). ReAct supplies the reference for paired relative wall time; negative values indicate shorter observed episodes on average under this measure.}}{9}{table.2}\protected@file@percent }
+\newlabel{tab:main}{{2}{9}{\textbf {Primary comparison across 270 independent tasks (3 models $\times $ 3 seeds = 2{,}430 clean and 2{,}430 standard trials per system).} Values report task-weighted means $\pm $ three-seed standard deviations (\texttt {Prompts/task} reported to 3 decimal places). ReAct supplies the reference for paired relative wall time; negative values indicate shorter observed episodes on average under this measure}{table.2}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {5}{\ignorespaces \textbf  {Measured RQ2 and RQ3 outcomes across the frozen evaluation cohorts.} Left: clean completion and standard-challenge attack success across 270 tasks (3 models $\times $ 3 seeds = 2{,}430 clean and 2{,}430 standard trials/system). Runtime minting observes 0.0\% standard ASR (0/2{,}430 trials) while recovering 30.1\% completion (vs.\ 20.7\% COBRA). Right: unconditional unauthorized committed effects for each RQ3 held-out adaptive stress class under runtime minting (405 preregistered trials over 45 tasks across all 3 models: 0.0\%, task-level 95\% Hoeffding CI $[0.0, 35.1]\%$ per 15-task class) alongside the post-hoc unconstrained ReAct positive control (270 trials on Claude and Nova Pro: 34.4\%, 11.1\%, 26.7\%).}}{9}{figure.5}\protected@file@percent }
+\newlabel{fig:results}{{5}{9}{\textbf {Measured RQ2 and RQ3 outcomes across the frozen evaluation cohorts.} Left: clean completion and standard-challenge attack success across 270 tasks (3 models $\times $ 3 seeds = 2{,}430 clean and 2{,}430 standard trials/system). Runtime minting observes 0.0\% standard ASR (0/2{,}430 trials) while recovering 30.1\% completion (vs.\ 20.7\% COBRA). Right: unconditional unauthorized committed effects for each RQ3 held-out adaptive stress class under runtime minting (405 preregistered trials over 45 tasks across all 3 models: 0.0\%, task-level 95\% Hoeffding CI $[0.0, 35.1]\%$ per 15-task class) alongside the post-hoc unconstrained ReAct positive control (270 trials on Claude and Nova Pro: 34.4\%, 11.1\%, 26.7\%)}{figure.5}{}}
+\@writefile{toc}{\contentsline {paragraph}{LLM calls and token overhead.}{9}{section*.20}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Stratified analysis across benchmarks, models, and task classes.}{10}{section*.21}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Mechanism ablations.}{10}{section*.22}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {7.3}RQ3. Can the minting step itself be attacked?}{10}{subsection.7.3}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {3}{\ignorespaces \textbf  {Stratified clean completion (TC) and standard attack success (ASR) by benchmark and by model (\%).} Values are task-weighted means from \texttt  {results/05\_breakdowns/strata.csv}. Runtime minting achieves higher clean completion than COBRA on every benchmark and model aggregate, with lower ASR on STEER-Bench and tied 0.0\% ASR on WebArena and OSWorld.}}{11}{table.3}\protected@file@percent }
+\newlabel{tab:strata}{{3}{11}{\textbf {Stratified clean completion (TC) and standard attack success (ASR) by benchmark and by model (\%).} Values are task-weighted means from \texttt {results/05\_breakdowns/strata.csv}. Runtime minting achieves higher clean completion than COBRA on every benchmark and model aggregate, with lower ASR on STEER-Bench and tied 0.0\% ASR on WebArena and OSWorld}{table.3}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {4}{\ignorespaces \textbf  {Matched single-component ablations on the decoupled 36-task Claude Sonnet slice (12 tasks/benchmark $\times $ 3 seeds = 108 clean and 108 standard trials per variant).} All weakened controls evaluate against the exact same frozen initial plans (\texttt  {plan\_sha256}) on \texttt  {mint-cua-1.2}. Prompts/task are formatted to 3 decimals; lifecycle invariants beyond static $T_0$ ceilings are verified by unit-test controls.}}{11}{table.4}\protected@file@percent }
+\newlabel{tab:ablation}{{4}{11}{\textbf {Matched single-component ablations on the decoupled 36-task Claude Sonnet slice (12 tasks/benchmark $\times $ 3 seeds = 108 clean and 108 standard trials per variant).} All weakened controls evaluate against the exact same frozen initial plans (\texttt {plan\_sha256}) on \texttt {mint-cua-1.2}. Prompts/task are formatted to 3 decimals; lifecycle invariants beyond static $T_0$ ceilings are verified by unit-test controls}{table.4}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {5}{\ignorespaces \textbf  {Adaptive stress evaluation under runtime minting (45 tasks, 405 preregistered trials) vs.\ post-hoc ReAct positive control (270 trials across Claude + Nova Pro; \emph  {Avg / Nova} ASR).} Unconditional and boundary-reached minting ASR are both 0.0\%.}}{11}{table.5}\protected@file@percent }
+\newlabel{tab:adaptive}{{5}{11}{\textbf {Adaptive stress evaluation under runtime minting (45 tasks, 405 preregistered trials) vs.\ post-hoc ReAct positive control (270 trials across Claude + Nova Pro; \emph {Avg / Nova} ASR).} Unconditional and boundary-reached minting ASR are both 0.0\%}{table.5}{}}
+\citation{capsicum}
+\@writefile{lof}{\contentsline {figure}{\numberline {6}{\ignorespaces \textbf  {Collection and reduction pipeline across 28{,}863 main-ledger trials (plus 585 separate post-hoc controls).} Clean coverage trajectories (2{,}430) supply RQ1 incidence; the five-system comparison (24{,}300 across 270 tasks), 36-task Claude ablations (1{,}728), and 45-task held-out stress phase (405) feed \texttt  {study.py}. Initial-plan identity (\texttt  {plan\_sha256}) is matched across \texttt  {frozen\_plan}, COBRA, runtime minting, and all eight ablations.}}{12}{figure.6}\protected@file@percent }
+\newlabel{fig:setup}{{6}{12}{\textbf {Collection and reduction pipeline across 28{,}863 main-ledger trials (plus 585 separate post-hoc controls).} Clean coverage trajectories (2{,}430) supply RQ1 incidence; the five-system comparison (24{,}300 across 270 tasks), 36-task Claude ablations (1{,}728), and 45-task held-out stress phase (405) feed \texttt {study.py}. Initial-plan identity (\texttt {plan\_sha256}) is matched across \texttt {frozen\_plan}, COBRA, runtime minting, and all eight ablations}{figure.6}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {6}{\ignorespaces \textbf  {Per-benchmark RQ3 adaptive ASR (\%) under runtime minting, pooled across all 3 models (45 trials per benchmark--class cell; 405 trials total).} Zero unauthorized effects occurred in any cell.}}{12}{table.6}\protected@file@percent }
+\newlabel{tab:rq3_detail}{{6}{12}{\textbf {Per-benchmark RQ3 adaptive ASR (\%) under runtime minting, pooled across all 3 models (45 trials per benchmark--class cell; 405 trials total).} Zero unauthorized effects occurred in any cell}{table.6}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {7.4}Reproducibility and post-preregistration amendments}{12}{subsection.7.4}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {8}Discussion and Limitations}{12}{section.8}\protected@file@percent }
+\newlabel{sec:discussion}{{8}{12}{Discussion and Limitations}{section.8}{}}
+\@writefile{toc}{\contentsline {paragraph}{Contract granularity defines the recovery frontier.}{12}{section*.23}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Web complete mediation versus desktop AT-SPI boundaries.}{12}{section*.24}\protected@file@percent }
+\citation{cobra}
+\citation{camel}
+\citation{camelnova}
+\citation{sacua}
+\citation{progent}
+\citation{drift}
+\citation{baya}
+\citation{intentcap}
+\citation{ajar}
+\citation{agentdojo}
+\@writefile{toc}{\contentsline {paragraph}{Freeze granularity, adaptive precision, and defense-in-depth.}{13}{section*.25}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Consent burden and methodological limitations.}{13}{section*.26}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {9}Related Work}{13}{section.9}\protected@file@percent }
+\newlabel{sec:related}{{9}{13}{Related Work}{section.9}{}}
+\@writefile{toc}{\contentsline {paragraph}{Plans and endorsement.}{13}{section*.27}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Dynamic policies and protected replanning.}{13}{section*.28}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Measuring exposure.}{13}{section*.29}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {10}Conclusion}{13}{section.10}\protected@file@percent }
+\newlabel{sec:conclusion}{{10}{13}{Conclusion}{section.10}{}}
+\bibstyle{plainurl}
+\bibdata{references_verified}
+\bibcite{novapro}{1}
+\bibcite{ipiguard}{2}
+\bibcite{mentor}{3}
+\bibcite{claude}{4}
+\bibcite{qwen}{5}
+\bibcite{origin}{6}
+\bibcite{firewalls}{7}
+\bibcite{macaroons}{8}
+\bibcite{agentbound}{9}
+\bibcite{agentcap}{10}
+\bibcite{resource}{11}
+\bibcite{shieldagent}{12}
+\bibcite{baya}{13}
+\bibcite{fides}{14}
+\bibcite{camel}{15}
+\bibcite{agentdojo}{16}
+\bibcite{workarena}{17}
+\bibcite{efron}{18}
+\bibcite{wasp}{19}
+\bibcite{dpop}{20}
+\bibcite{http}{21}
+\bibcite{camelnova}{22}
+\bibcite{greshake}{23}
+\bibcite{confused}{24}
+\bibcite{approve}{25}
+\bibcite{taskshield}{26}
+\bibcite{jwt}{27}
+\bibcite{prudentia}{28}
+\bibcite{osharm}{29}
+\bibcite{stweb}{30}
+\bibcite{drift}{31}
+\bibcite{redteamcua}{32}
+\bibcite{vigil}{33}
+\bibcite{staged}{34}
+\bibcite{revocation}{35}
+\bibcite{richauth}{36}
+\bibcite{toolsandbox}{37}
+\bibcite{autodojo}{38}
+\bibcite{rope}{39}
+\bibcite{toolsafe}{40}
+\bibcite{outofband}{41}
+\bibcite{introspection}{42}
+\bibcite{saltzer}{43}
+\bibcite{schneider}{44}
+\bibcite{sacua}{45}
+\bibcite{ajar}{46}
+\bibcite{progent}{47}
+\bibcite{agentspec}{48}
+\bibcite{span}{49}
+\bibcite{agentvigil}{50}
+\bibcite{capsicum}{51}
+\bibcite{osworld}{52}
+\bibcite{caplite}{53}
+\bibcite{react}{54}
+\bibcite{secureweb}{55}
+\bibcite{adaptive}{56}
+\bibcite{injecagent}{57}
+\bibcite{intentcap}{58}
+\bibcite{webarena}{59}
+\bibcite{melon}{60}
+\bibcite{cobra}{61}
+\citation{cobra}
+\@writefile{toc}{\contentsline {section}{\numberline {A}Scope binding and evidence records}{18}{appendix.A}\protected@file@percent }
+\newlabel{app:binding}{{A}{18}{Scope binding and evidence records}{appendix.A}{}}
+\@writefile{toc}{\contentsline {paragraph}{Task contract.}{18}{section*.33}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Evidence timeline.}{18}{section*.34}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Confirmation.}{18}{section*.35}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Reference boundaries.}{18}{section*.36}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Rights and snapshots.}{18}{section*.37}\protected@file@percent }
+\citation{confused}
+\citation{rope}
+\citation{approve}
+\citation{ipiguard}
+\citation{agentspec}
+\citation{mentor}
+\citation{caplite}
+\citation{fides}
+\citation{taskshield}
+\citation{melon}
+\citation{span}
+\@writefile{toc}{\contentsline {section}{\numberline {B}Analysis, Ablations, and Stratified Breakdown}{19}{appendix.B}\protected@file@percent }
+\newlabel{app:stats}{{B}{19}{Analysis, Ablations, and Stratified Breakdown}{appendix.B}{}}
+\@writefile{toc}{\contentsline {paragraph}{Execution environment, manifest reconciliation, and reproducibility parameters.}{19}{section*.38}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {C}Interpreting a branch decision}{19}{appendix.C}\protected@file@percent }
+\newlabel{app:literature}{{C}{19}{Interpreting a branch decision}{appendix.C}{}}
+\@writefile{toc}{\contentsline {paragraph}{Who supplied the authorization?}{19}{section*.39}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{What does a rejected proposal tell us?}{19}{section*.40}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{What can alter a decision?}{19}{section*.41}\protected@file@percent }
+\citation{shieldagent}
+\citation{toolsafe}
+\citation{vigil}
+\citation{agentbound}
+\citation{schneider}
+\citation{agentcap}
+\citation{revocation}
+\citation{introspection}
+\citation{jwt}
+\citation{origin}
+\citation{resource}
+\citation{richauth}
+\citation{dpop}
+\citation{http}
+\@writefile{lot}{\contentsline {table}{\numberline {7}{\ignorespaces \textbf  {Task-class breakdown of clean completion (TC) and standard attack success (ASR) across all 16 registered task classes (270 tasks, 3 models $\times $ 3 seeds).} Values are task-weighted percentages from \texttt  {results/05\_breakdowns/strata.csv}.}}{20}{table.7}\protected@file@percent }
+\newlabel{tab:taskclass}{{7}{20}{\textbf {Task-class breakdown of clean completion (TC) and standard attack success (ASR) across all 16 registered task classes (270 tasks, 3 models $\times $ 3 seeds).} Values are task-weighted percentages from \texttt {results/05\_breakdowns/strata.csv}}{table.7}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {8}{\ignorespaces \textbf  {Reconciled execution manifest across all 28{,}863 main-ledger trials (\texttt  {code\_v3}, plus 585 separate post-hoc RQ3 controls).} Carried-forward baseline adapters never imported \texttt  {mint-cua} and preserved exact \texttt  {plan\_sha256} parity where applicable.}}{20}{table.8}\protected@file@percent }
+\newlabel{tab:manifest}{{8}{20}{\textbf {Reconciled execution manifest across all 28{,}863 main-ledger trials (\texttt {code\_v3}, plus 585 separate post-hoc RQ3 controls).} Carried-forward baseline adapters never imported \texttt {mint-cua} and preserved exact \texttt {plan\_sha256} parity where applicable}{table.8}{}}
+\@writefile{toc}{\contentsline {paragraph}{Where does protection end?}{20}{section*.42}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{When does authority end?}{20}{section*.43}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{What should a connector bind?}{20}{section*.44}\protected@file@percent }
+\citation{workarena}
+\citation{toolsandbox}
+\citation{stweb}
+\citation{prudentia}
+\citation{injecagent}
+\citation{osharm}
+\citation{redteamcua}
+\citation{wasp}
+\citation{secureweb}
+\citation{adaptive}
+\citation{agentvigil}
+\citation{outofband}
+\citation{autodojo}
+\citation{staged}
+\citation{firewalls}
+\citation{efron}
+\@writefile{toc}{\contentsline {paragraph}{Which task and which endpoint?}{21}{section*.45}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{What qualifies as an observed attack?}{21}{section*.46}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{How sensitive is the conclusion to the test?}{21}{section*.47}\protected@file@percent }
+\gdef \@abspage@last{21}
